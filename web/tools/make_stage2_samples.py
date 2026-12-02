@@ -40,7 +40,19 @@ def run(mode, act):
     return rows, info["outcome"]
 
 
+def check_web_cg():
+    """web/src/hopper.js의 STAGE2_CG_MM이 시뮬레이션의 CG와 0.01 mm 안에서 같은지 본다. 다르면 멈춘다."""
+    import re
+    text = (ROOT / "web" / "src" / "hopper.js").read_text(encoding="utf-8")
+    web = [float(v) for v in re.search(r"STAGE2_CG_MM = \[([^\]]+)\]", text)[1].split(",")]
+    sim = [round(1000 * float(v), 2) for v in LandingEnv().airframe.cg]
+    if any(abs(a - b) > 0.01 for a, b in zip(web, sim)):
+        raise SystemExit(f"web/src/hopper.js STAGE2_CG_MM {web} != sim cg {sim} (mm). Fix the constant.")
+    print(f"STAGE2_CG_MM matches sim cg {sim} mm")
+
+
 def main():
+    check_web_cg()
     ppo = load_ppo(CHECKPOINT)
 
     def residual(obs, pd):

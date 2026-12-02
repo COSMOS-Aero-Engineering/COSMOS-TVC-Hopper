@@ -107,16 +107,29 @@ const PADS = [45, 135, 225, 315].map((a) => {
   const t = THREE.MathUtils.degToRad(a);
   return [180 * Math.cos(t), 180 * Math.sin(t), -148];
 });
+function padWorst(rows) {
+  let worst = 0;
+  for (const r of rows) {
+    const q = bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz);
+    const origin = exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM);
+    for (const p of PADS) {
+      const viewer = toBody(origin.clone().add(bodyToThreeVec(...p).applyQuaternion(q)));
+      const rel = [p[0] - STAGE2_CG_MM[0], p[1] - STAGE2_CG_MM[1], p[2] - STAGE2_CG_MM[2]];
+      const want = eulerRotate(r, rel).add(new THREE.Vector3(r.px * 1000, r.py * 1000, r.pz * 1000));
+      worst = Math.max(worst, viewer.distanceTo(want));
+    }
+  }
+  return worst;
+}
+// 크게 기운 자세(20°)에서도 같은지: axis-test.csv의 자세에 임의 위치를 붙여 본다.
+const tilted = load('axis-test.csv').map((r) => ({ ...r, px: 0.1, py: -0.2, pz: 0.5 }));
+check(padWorst(tilted) < 1e-3, `axis-test.csv 자세 + 임의 위치: ${tilted.length}행 패드 위치(뷰어) = p + Rzyx·(pad - cg) (최대 차이 ${padWorst(tilted).toExponential(1)} mm)`);
 for (const name of ['stage2-pd-s1000.csv', 'stage2-ppo-residual-s1000.csv']) {
   const res = parseLog(fs.readFileSync(path.join(samples, name), 'utf8'));
   check(res.hasPosition, `${name}: 위치 열(px, py, pz)을 읽는다`);
-  let worst = 0;
-  for (const r of res.rows) {
-    const origin = exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM);
-    const cg = origin.clone().add(bodyToThreeVec(...STAGE2_CG_MM).applyQuaternion(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz)));
-    worst = Math.max(worst, cg.distanceTo(bodyToThreeVec(r.px * 1000, r.py * 1000, r.pz * 1000)));
-  }
-  check(worst < 1e-6, `${name}: ${res.rows.length}행 모델 원점 + R·cg = CSV CG 위치 (최대 차이 ${worst.toExponential(1)} mm)`);
+  // 뷰어 경로(쿼터니언 + exhaustOriginThree)로 놓은 패드 위치를, 같은 행의 오일러각으로 따로 만든
+  // ZYX 회전으로 계산한 패드 위치와 대조한다: pad_world = p + Rzyx·(pad - cg). 원점 식을 되돌리는 검사가 아니다.
+  check(padWorst(res.rows) < 1e-3, `${name}: ${res.rows.length}행 패드 위치(뷰어) = p + Rzyx·(pad - cg) (최대 차이 ${padWorst(res.rows).toExponential(1)} mm)`);
   const r = res.rows.at(-1);
   const origin = exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM);
   const lowest = Math.min(...PADS.map((p) => origin.clone().add(bodyToThreeVec(...p).applyQuaternion(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz))).y));
@@ -125,6 +138,14 @@ for (const name of ['stage2-pd-s1000.csv', 'stage2-ppo-residual-s1000.csv']) {
   // 비행 중 최대 하강 속도다. 착지 순간 속도(강한 접촉 문턱 0.45 m/s)와 다르다.
   check(Number(m.maxDescent) > 0 && Number(m.end_ms) === r.t_ms,
     `${name}: 요약 최대 하강 속도 ${m.maxDescent} m/s, 최대 기울기 ${m.maxTiltDeg}°, 끝 ${m.end_ms} ms`);
+}
+
+// 최대 기울기(쿼터니언으로 계산)가 오일러 cos(phi)·cos(theta)로 따로 계산한 값과 같은지
+{
+  const rows = load('axis-test.csv');
+  const euler = Math.max(...rows.map((r) => Math.acos(Math.min(1, Math.cos(r.phi) * Math.cos(r.theta))) * 180 / Math.PI));
+  const got = Number(summarize(rows, false).maxTiltDeg);
+  check(Math.abs(got - euler) < 0.01, `axis-test.csv: 최대 기울기(쿼터니언) ${got}° = 오일러 계산 ${euler.toFixed(2)}°`);
 }
 
 // 5. 위치 열이 없는 로그

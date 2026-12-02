@@ -30,9 +30,11 @@ controls.target.set(0, 30, 0);
 controls.update();
 
 // 카메라만 옮긴다. 기체 자세와 재생 위치를 유지해 같은 로그 행을 비교한다.
+// 위치 재생 중이면 두 시점 모두 지금 기체 원점(hopper.position)을 기준으로 옮긴다.
 function setCamera(below) {
-  camera.position.copy(below ? bodyToThreeVec(35, -25, -210) : bodyToThreeVec(420, -380, 300));
-  controls.target.copy(below ? bodyToThreeVec(0, 0, -36) : new THREE.Vector3(0, 30, 0));
+  const at = hopper.position.clone();
+  camera.position.copy(below ? bodyToThreeVec(35, -25, -210) : bodyToThreeVec(420, -380, 300)).add(at);
+  controls.target.copy(below ? bodyToThreeVec(0, 0, -36) : new THREE.Vector3(0, 30, 0)).add(at);
   controls.update();
   $('camera-default').setAttribute('aria-pressed', String(!below));
   $('camera-below').setAttribute('aria-pressed', String(below));
@@ -73,7 +75,8 @@ resize();
 // ---------- 재생 ----------
 let rows = [];
 let hasPosition = false;
-let other = null; // 비교 로그: { rows, hasPosition, name }
+let main = null;  // 기준 로그: { rows, hasPosition, name }
+let other = null; // 비교 로그: { rows, hasPosition, name, vanesValid }
 let idx = 0;
 let playing = false;
 let playStartWall = 0;
@@ -96,12 +99,23 @@ function posText(r, withPosition) {
 }
 
 // 위치가 있는 행이면 CG 위치에 맞춰 모델 원점(배기면)을 옮긴다. 위치가 비면 원점에 둔다.
+// 장면 모드: 두 로그 중 하나라도 위치가 있으면 바닥면을 세계 z = 0에 둔다(worldMode).
+// 그때 위치가 없는 로그는 CG를 착지 높이(rest)의 패드 중앙에 둔 것으로 그린다. 두 모델이 같은 바닥을 쓴다.
+// 위치 열은 있는데 이 행만 비면(미복원) 마지막으로 유효했던 위치에 둔다. 원점으로 튀지 않게 한다.
+const REST_HEIGHT_M = (STAGE2_CG_MM[2] + 148) / 1000; // 패드 바닥 z = -148 mm (sim/stage2/model.py PAD_BOTTOM)
+let worldMode = false;
 function place(model, r, withPosition) {
-  if (withPosition && r.px !== null && r.py !== null && r.pz !== null) {
+  if (!worldMode) { model.position.set(0, 0, 0); return; }
+  if (!withPosition) {
+    model.position.copy(exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, 0, 0, REST_HEIGHT_M, STAGE2_CG_MM));
+  } else if (r.px !== null && r.py !== null && r.pz !== null) {
     model.position.copy(exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM));
-  } else {
-    model.position.set(0, 0, 0);
   }
+}
+
+function updateWorldMode() {
+  worldMode = Boolean((main && main.hasPosition) || (other && other.hasPosition));
+  grid.position.y = worldMode ? 0 : GRID_FIXED_Y;
 }
 
 // 비교 로그에서 t_ms 이하의 마지막 행을 보인다. 공통 시간 밖이면 처음이나 마지막 행에 멈춘다.
@@ -147,8 +161,8 @@ function load(text, name) {
   }
   rows = res.rows;
   hasPosition = res.hasPosition;
-  grid.position.y = hasPosition ? 0 : GRID_FIXED_Y;
-  aimCamera();
+  main = { rows, hasPosition, name };
+  updateWorldMode();
   playing = false;
   $('play').textContent = '재생';
   $('play').disabled = $('seek').disabled = rows.length === 0;
@@ -157,12 +171,12 @@ function load(text, name) {
   $('status').textContent = `${name}: ${rows.length}행` + (res.skipped ? `, 건너뛴 행 ${res.skipped}` : '')
     + (vanesValid ? '' : ', servo 값이 -1~1 밖이라(µs로 보임) 베인을 중립에 둔다')
     + (hasPosition ? '' : ', 위치 열 없음: 자세만 재생');
-  main = { rows, hasPosition, name };
   renderSummary();
   show(0);
+  aimCamera();
+  ghost.visible = Boolean(other && other.rows.length);
 }
 
-let main = null;
 function loadOther(text, name) {
   const res = parseLog(text);
   if (res.missing.length) {
@@ -171,21 +185,23 @@ function loadOther(text, name) {
   }
   const vanesOk = !res.rows.some((r) => [r.servo1, r.servo2, r.servo3, r.servo4].some((s) => s !== null && Math.abs(s) > 1));
   other = { rows: res.rows, hasPosition: res.hasPosition, name, vanesValid: vanesOk };
-  ghost.visible = res.rows.length > 0;
+  // 기준 로그가 없으면 비교 모델을 자세를 맞출 시각이 없으므로 숨긴다.
+  ghost.visible = res.rows.length > 0 && rows.length > 0;
   $('other-name').textContent = name;
+  updateWorldMode();
   renderSummary();
-  if (rows.length) show(idx);
+  if (rows.length) { show(idx); aimCamera(); }
 }
 
 // 두 로그의 요약과 공통 시간(#304 판정 기준: 공통 시간에서 궤적과 성능 비교).
 function renderSummary() {
-  const logs = [main, other].filter(Boolean);
+  const logs = [['기준', main], ['비교', other]].filter(([, log]) => log);
   const body = $('summary-body');
   body.replaceChildren();
-  for (const [k, log] of logs.entries()) {
+  for (const [label, log] of logs) {
     const m = summarize(log.rows, log.hasPosition);
     const tr = document.createElement('tr');
-    const cells = [k === 0 ? '기준' : '비교', log.name, m.end_ms, m.maxTiltDeg, m.maxDescent, m.finalHeight, m.maxOffset];
+    const cells = [label, log.name, m.end_ms, m.maxTiltDeg, m.maxDescent, m.finalHeight, m.maxOffset];
     for (const c of cells) {
       const td = document.createElement('td');
       td.textContent = c;
@@ -204,8 +220,9 @@ function renderSummary() {
 
 // 위치가 있으면 궤적 전체가 보이게 카메라를 물린다. 없으면 기본 시점.
 function aimCamera() {
-  if (!hasPosition || !rows.length) { setCamera(false); return; }
-  const ys = rows.filter((r) => r.pz !== null).map((r) => r.pz * 1000);
+  if (!worldMode || !rows.length) { setCamera(false); return; }
+  const all = [...(main && main.hasPosition ? main.rows : []), ...(other && other.hasPosition ? other.rows : [])];
+  const ys = all.filter((r) => r.pz !== null).map((r) => r.pz * 1000);
   const mid = ys.length ? (Math.max(...ys) + Math.min(...ys)) / 2 : 300;
   controls.target.copy(bodyToThreeVec(0, 0, mid));
   camera.position.copy(bodyToThreeVec(1100, -1000, mid + 500));
