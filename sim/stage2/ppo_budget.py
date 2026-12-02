@@ -13,8 +13,8 @@ past each budget, so its weights come from the last PPO update before that step.
 
 --method (#413) adds learning aids on top of LandingEnv, which stays unchanged. shaped, curriculum
 and timeterm only change the training signal, so evaluation runs on the plain LandingEnv.
-residual (PD output plus a learned correction) and timeobs (elapsed fraction in the observation)
-change what the policy sees or outputs, so evaluate wraps the evaluation env the same way.
+residual (PD output plus a learned correction), timeobs (elapsed fraction in the observation)
+and cutoff (throttle forced to -1 below 3 mm, #437) change what the policy sees or outputs, so evaluate wraps the evaluation env the same way.
 """
 import argparse
 import json
@@ -34,8 +34,10 @@ CONDITIONS = ("raw", "vecnorm")
 # Training-only reward variants. LandingEnv itself is unchanged; evaluation counts outcomes only.
 REWARDS = ("env", "timeout10")
 # Learning aids (#413). residual and timeobs change the policy interface, so evaluation wraps them too.
-METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm")
-INTERFACE_METHODS = ("residual", "timeobs")
+METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm", "cutoff")
+INTERFACE_METHODS = ("residual", "timeobs", "cutoff")
+# cutoff (#437): the same touchdown rule as LandingPD, applied outside the policy.
+CUTOFF_HEIGHT = 0.003
 GAMMA = 0.99
 # shaped: potential = -SHAPE_SCALE * distance to the landed state in (height, offset, speed) space.
 SHAPE_SCALE = 5.
@@ -142,6 +144,26 @@ class PdResidual(gym.Wrapper):
         return self.last, reward, terminated, truncated, info
 
 
+class TouchdownCutoff(gym.Wrapper):
+    """cutoff (#437): below CUTOFF_HEIGHT above rest height the throttle command is exactly -1.
+
+    It is LandingPD's touchdown rule moved outside the policy, so a policy trained without PD can
+    meet the landing test (EDF speed ratio at or below 0.10) without learning the cut itself.
+    Above the height the policy action passes through unchanged.
+    """
+
+    def reset(self, **kwargs):
+        self.last, info = self.env.reset(**kwargs)
+        return self.last, info
+
+    def step(self, action):
+        action = np.array(action, dtype=np.float32)
+        if self.last[2] - self.env.unwrapped.airframe.rest_height < CUTOFF_HEIGHT:
+            action[4] = -1.
+        self.last, reward, terminated, truncated, info = self.env.step(action)
+        return self.last, reward, terminated, truncated, info
+
+
 class TimeoutTerminates(gym.Wrapper):
     """timeterm: a time-limit stop is reported as terminated, so SB3 does not bootstrap V(s')."""
 
@@ -172,7 +194,7 @@ class ElapsedTime(gym.Wrapper):
 
 
 def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000):
-    """Training env. Wrapper order, inner to outer: curriculum, timeout10, residual, shaped,
+    """Training env. Wrapper order, inner to outer: curriculum, timeout10, residual, cutoff, shaped,
     timeterm, timeobs. timeout10 sits inside timeterm so it still sees the truncation."""
     if "shaped" in methods and "timeterm" in methods:
         # timeterm would turn the truncated step into a terminal one while shaped keeps phi(s'),
@@ -185,6 +207,8 @@ def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000):
         env = TimeoutAsFailure(env)
     if "residual" in methods:
         env = PdResidual(env)
+    if "cutoff" in methods:
+        env = TouchdownCutoff(env)
     if "shaped" in methods:
         env = PotentialShaping(env)
     if "timeterm" in methods:
@@ -199,6 +223,8 @@ def make_eval_env(methods=()):
     env = LandingEnv()
     if "residual" in methods:
         env = PdResidual(env)
+    if "cutoff" in methods:
+        env = TouchdownCutoff(env)
     if "timeobs" in methods:
         env = ElapsedTime(env)
     return env
