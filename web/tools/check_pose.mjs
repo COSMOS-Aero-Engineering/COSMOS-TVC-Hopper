@@ -4,14 +4,17 @@
 // 1. 축 판정 (PRD #29 판정 기준 3): axis-test.csv의 theta+20, phi+20, psi+20 행에서 FWD, LEFT 끝이 기대대로 움직인다.
 // 2. 자세 전 구간: 예제 CSV 모든 행에서 뷰어가 쓰는 쿼터니언 회전이 같은 행의 phi, theta, psi로 따로 계산한
 //    ZYX 회전 R = Rz(psi)·Ry(theta)·Rx(phi)와 같다. 화면 숫자(CSV 값 × 180/π)만 대조하면 3D 자세는 검사하지 못한다.
+// 4. Stage 2 위치(#304): 모델 원점(배기면)에서 R·cg를 더하면 CSV의 CG 위치로 돌아온다. 착륙 마지막 행에서 패드 바닥이 바닥면(z = 0)에 있다.
+// 5. 위치 열이 없는 로그는 hasPosition = false(결측)로 읽는다.
 // 3. 베인: servo = ±1에서 판이 스파(반경 방향 축) 둘레로 10° 돌고, 아래 끝이 시뮬레이션 측력의 반대쪽으로 간다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { parseLog } from '../src/csv.js';
-import { bodyToThreeQuat, bodyToThreeVec } from '../src/frames.js';
-import { buildHopper, poseVanes, VANE_ALPHA_MAX_DEG } from '../src/hopper.js';
+import { summarize } from '../src/compare.js';
+import { bodyToThreeQuat, bodyToThreeVec, exhaustOriginThree } from '../src/frames.js';
+import { buildHopper, poseVanes, STAGE2_CG_MM, VANE_ALPHA_MAX_DEG } from '../src/hopper.js';
 
 const samples = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'samples');
 const toBody = (v) => new THREE.Vector3(v.x, -v.z, v.y);
@@ -48,7 +51,7 @@ check(Math.abs(fwdPsi.y - s20) < 1e-5 && Math.abs(fwdPsi.z) < 1e-5,
   `psi+20: FWD 끝 y = ${fwdPsi.y.toFixed(4)} (기대 +${s20.toFixed(4)}, 위에서 볼 때 반시계)`);
 
 // 2. 자세 전 구간
-for (const name of ['axis-test.csv', 'sim-pd-nodr-s0.csv']) {
+for (const name of ['axis-test.csv', 'sim-pd-nodr-s0.csv', 'stage2-pd-s1000.csv', 'stage2-ppo-residual-s1000.csv']) {
   const rows = load(name);
   let worst = 0;
   for (const r of rows) {
@@ -97,6 +100,40 @@ for (const s of [1, -1]) {
       + `, 기대 (${want.toArray().map((n) => n.toFixed(2)).join(', ')}), 스파 고정 ${sparFixed}`);
   }
 }
+
+// 4. Stage 2 위치
+// 패드 중심: sim/stage2/model.py pad_centers + cg (r = 180 mm, 45° 계열, z = -140 mm), 반지름 8 mm
+const PADS = [45, 135, 225, 315].map((a) => {
+  const t = THREE.MathUtils.degToRad(a);
+  return [180 * Math.cos(t), 180 * Math.sin(t), -148];
+});
+for (const name of ['stage2-pd-s1000.csv', 'stage2-ppo-residual-s1000.csv']) {
+  const res = parseLog(fs.readFileSync(path.join(samples, name), 'utf8'));
+  check(res.hasPosition, `${name}: 위치 열(px, py, pz)을 읽는다`);
+  let worst = 0;
+  for (const r of res.rows) {
+    const origin = exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM);
+    const cg = origin.clone().add(bodyToThreeVec(...STAGE2_CG_MM).applyQuaternion(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz)));
+    worst = Math.max(worst, cg.distanceTo(bodyToThreeVec(r.px * 1000, r.py * 1000, r.pz * 1000)));
+  }
+  check(worst < 1e-6, `${name}: ${res.rows.length}행 모델 원점 + R·cg = CSV CG 위치 (최대 차이 ${worst.toExponential(1)} mm)`);
+  const r = res.rows.at(-1);
+  const origin = exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM);
+  const lowest = Math.min(...PADS.map((p) => origin.clone().add(bodyToThreeVec(...p).applyQuaternion(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz))).y));
+  check(Math.abs(lowest) < 3, `${name}: 마지막 행 가장 낮은 패드 바닥 높이 ${lowest.toFixed(2)} mm (기대 0 ± 3)`);
+  const m = summarize(res.rows, true);
+  // 비행 중 최대 하강 속도다. 착지 순간 속도(강한 접촉 문턱 0.45 m/s)와 다르다.
+  check(Number(m.maxDescent) > 0 && Number(m.end_ms) === r.t_ms,
+    `${name}: 요약 최대 하강 속도 ${m.maxDescent} m/s, 최대 기울기 ${m.maxTiltDeg}°, 끝 ${m.end_ms} ms`);
+}
+
+// 5. 위치 열이 없는 로그
+for (const name of ['axis-test.csv', 'sim-pd-nodr-s0.csv']) {
+  const res = parseLog(fs.readFileSync(path.join(samples, name), 'utf8'));
+  check(!res.hasPosition && summarize(res.rows, false).finalHeight === '-', `${name}: 위치 열 없음(자세만), 요약 높이 '-'`);
+}
+const blank = parseLog(['t_ms,qw,qx,qy,qz,px,py,pz', '0,1,0,0,0,,,'].join('\n'));
+check(blank.hasPosition && blank.rows[0].px === null, '위치 열은 있고 칸이 빈 행은 위치 null(미복원)로 읽는다');
 
 if (failed) {
   console.log(`\n${failed}개 실패`);

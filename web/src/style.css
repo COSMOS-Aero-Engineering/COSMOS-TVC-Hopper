@@ -56,3 +56,9 @@ button:focus-visible { outline: 3px solid #8659be; outline-offset: 3px; }
   main { flex-direction: column; }
   #readout { width: auto; border-left: 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 12px; }
 }
+
+/* 로그 요약 표 (#304) */
+#summary { padding: 4px 12px; border-top: 1px solid var(--line); font-size: 12px; overflow-x: auto; }
+#summary table { border-collapse: collapse; }
+#summary th, #summary td { padding: 2px 8px; text-align: right; white-space: nowrap; }
+#summary th:nth-child(-n+2), #summary td:nth-child(-n+2) { text-align: left; }

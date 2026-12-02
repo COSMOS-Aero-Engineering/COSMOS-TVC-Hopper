@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseLog } from './csv.js';
-import { bodyToThreeQuat, bodyToThreeVec } from './frames.js';
-import { buildHopper, poseVanes, VANE_COLORS } from './hopper.js';
+import { bodyToThreeQuat, bodyToThreeVec, exhaustOriginThree } from './frames.js';
+import { buildHopper, poseVanes, STAGE2_CG_MM, VANE_COLORS } from './hopper.js';
+import { summarize } from './compare.js';
 
 const $ = (id) => document.getElementById(id);
 // 반올림해서 0이 되는 작은 음수(-1e-12 등)는 "-0.0" 대신 "0.0"으로 쓴다
@@ -53,6 +54,12 @@ scene.add(new THREE.AxesHelper(60)); // 빨강 = three X, 초록 = three Y(위),
 
 const { group: hopper, vanes } = buildHopper();
 scene.add(hopper);
+// 비교 로그(#304): 반투명 모델. 비교 CSV를 열었을 때만 보인다.
+const { group: ghost, vanes: ghostVanes } = buildHopper({ ghost: true });
+ghost.visible = false;
+scene.add(ghost);
+// 위치가 있는 로그(Stage 2)는 바닥면이 세계 z = 0이다. 자세만 있는 로그는 예전처럼 발 높이(-140 mm)에 둔다.
+const GRID_FIXED_Y = -140;
 
 function resize() {
   const w = view.clientWidth, h = view.clientHeight;
@@ -65,6 +72,8 @@ resize();
 
 // ---------- 재생 ----------
 let rows = [];
+let hasPosition = false;
+let other = null; // 비교 로그: { rows, hasPosition, name }
 let idx = 0;
 let playing = false;
 let playStartWall = 0;
@@ -79,12 +88,45 @@ $('speed').addEventListener('change', (e) => {
   speed = Number(e.target.value);
 });
 
+// 위치 표시: 열이 없으면 "열 없음"(결측), 열은 있는데 이 행이 비면 "미복원"이다.
+function posText(r, withPosition) {
+  if (!withPosition) return '열 없음(자세만)';
+  if (r.px === null || r.py === null || r.pz === null) return '미복원';
+  return [r.px, r.py, r.pz].map((v) => (v * 1000).toFixed(0)).join(', ');
+}
+
+// 위치가 있는 행이면 CG 위치에 맞춰 모델 원점(배기면)을 옮긴다. 위치가 비면 원점에 둔다.
+function place(model, r, withPosition) {
+  if (withPosition && r.px !== null && r.py !== null && r.pz !== null) {
+    model.position.copy(exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM));
+  } else {
+    model.position.set(0, 0, 0);
+  }
+}
+
+// 비교 로그에서 t_ms 이하의 마지막 행을 보인다. 공통 시간 밖이면 처음이나 마지막 행에 멈춘다.
+function showOther(t) {
+  if (!other || !other.rows.length) return;
+  const rs = other.rows;
+  let j = 0;
+  while (j < rs.length - 1 && rs[j + 1].t_ms <= t) j += 1;
+  const r = rs[j];
+  ghost.quaternion.copy(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz));
+  place(ghost, r, other.hasPosition);
+  poseVanes(ghostVanes, other.vanesValid ? [r.servo1, r.servo2, r.servo3, r.servo4] : [null, null, null, null]);
+  $('other-t').textContent = r.t_ms + (t > rs[rs.length - 1].t_ms ? ' (끝)' : '');
+  $('other-pos').textContent = posText(r, other.hasPosition);
+}
+
 function show(i) {
   idx = Math.max(0, Math.min(i, rows.length - 1));
   const r = rows[idx];
   if (!r) return;
   hopper.quaternion.copy(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz));
+  place(hopper, r, hasPosition);
   poseVanes(vanes, vanesValid ? [r.servo1, r.servo2, r.servo3, r.servo4] : [null, null, null, null]);
+  $('pos').textContent = posText(r, hasPosition);
+  showOther(r.t_ms);
   $('t').textContent = r.t_ms;
   $('mode').textContent = r.mode ?? '-';
   $('phi').textContent = deg(r.phi);
@@ -104,14 +146,70 @@ function load(text, name) {
     return;
   }
   rows = res.rows;
+  hasPosition = res.hasPosition;
+  grid.position.y = hasPosition ? 0 : GRID_FIXED_Y;
+  aimCamera();
   playing = false;
   $('play').textContent = '재생';
   $('play').disabled = $('seek').disabled = rows.length === 0;
   $('seek').max = Math.max(rows.length - 1, 0);
   vanesValid = !rows.some((r) => [r.servo1, r.servo2, r.servo3, r.servo4].some((s) => s !== null && Math.abs(s) > 1));
   $('status').textContent = `${name}: ${rows.length}행` + (res.skipped ? `, 건너뛴 행 ${res.skipped}` : '')
-    + (vanesValid ? '' : ', servo 값이 -1~1 밖이라(µs로 보임) 베인을 중립에 둔다');
+    + (vanesValid ? '' : ', servo 값이 -1~1 밖이라(µs로 보임) 베인을 중립에 둔다')
+    + (hasPosition ? '' : ', 위치 열 없음: 자세만 재생');
+  main = { rows, hasPosition, name };
+  renderSummary();
   show(0);
+}
+
+let main = null;
+function loadOther(text, name) {
+  const res = parseLog(text);
+  if (res.missing.length) {
+    $('status').textContent = `비교 ${name}: 필요한 컬럼 없음 (${res.missing.join(', ')})`;
+    return;
+  }
+  const vanesOk = !res.rows.some((r) => [r.servo1, r.servo2, r.servo3, r.servo4].some((s) => s !== null && Math.abs(s) > 1));
+  other = { rows: res.rows, hasPosition: res.hasPosition, name, vanesValid: vanesOk };
+  ghost.visible = res.rows.length > 0;
+  $('other-name').textContent = name;
+  renderSummary();
+  if (rows.length) show(idx);
+}
+
+// 두 로그의 요약과 공통 시간(#304 판정 기준: 공통 시간에서 궤적과 성능 비교).
+function renderSummary() {
+  const logs = [main, other].filter(Boolean);
+  const body = $('summary-body');
+  body.replaceChildren();
+  for (const [k, log] of logs.entries()) {
+    const m = summarize(log.rows, log.hasPosition);
+    const tr = document.createElement('tr');
+    const cells = [k === 0 ? '기준' : '비교', log.name, m.end_ms, m.maxTiltDeg, m.maxDescent, m.finalHeight, m.maxOffset];
+    for (const c of cells) {
+      const td = document.createElement('td');
+      td.textContent = c;
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+  if (main && other && main.rows.length && other.rows.length) {
+    const lo = Math.max(main.rows[0].t_ms, other.rows[0].t_ms);
+    const hi = Math.min(main.rows.at(-1).t_ms, other.rows.at(-1).t_ms);
+    $('common').textContent = hi >= lo ? `공통 시간 ${lo}-${hi} ms` : '공통 시간 없음';
+  } else {
+    $('common').textContent = '';
+  }
+}
+
+// 위치가 있으면 궤적 전체가 보이게 카메라를 물린다. 없으면 기본 시점.
+function aimCamera() {
+  if (!hasPosition || !rows.length) { setCamera(false); return; }
+  const ys = rows.filter((r) => r.pz !== null).map((r) => r.pz * 1000);
+  const mid = ys.length ? (Math.max(...ys) + Math.min(...ys)) / 2 : 300;
+  controls.target.copy(bodyToThreeVec(0, 0, mid));
+  camera.position.copy(bodyToThreeVec(1100, -1000, mid + 500));
+  controls.update();
 }
 
 $('file').addEventListener('change', async (e) => {
@@ -122,6 +220,15 @@ $('sample').addEventListener('change', async (e) => {
   if (!e.target.value) return;
   const res = await fetch(import.meta.env.BASE_URL + e.target.value);
   load(await res.text(), e.target.value);
+});
+$('other-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (f) loadOther(await f.text(), f.name);
+});
+$('other-sample').addEventListener('change', async (e) => {
+  if (!e.target.value) return;
+  const res = await fetch(import.meta.env.BASE_URL + e.target.value);
+  loadOther(await res.text(), e.target.value);
 });
 $('seek').addEventListener('input', (e) => { playing = false; $('play').textContent = '재생'; show(Number(e.target.value)); });
 $('play').addEventListener('click', () => {
