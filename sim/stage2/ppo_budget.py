@@ -25,7 +25,7 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 
-from .control import LandingPD
+from .control import TOUCHDOWN_HEIGHT, LandingPD
 from .env import LandingEnv
 
 EVAL_SEEDS = range(1000, 1100)
@@ -36,8 +36,8 @@ REWARDS = ("env", "timeout10")
 # Learning aids (#413). residual and timeobs change the policy interface, so evaluation wraps them too.
 METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm", "cutoff")
 INTERFACE_METHODS = ("residual", "timeobs", "cutoff")
-# cutoff (#437): the same touchdown rule as LandingPD, applied outside the policy.
-CUTOFF_HEIGHT = 0.003
+# cutoff (#437): LandingPD's 3 mm throttle cut only, applied outside the policy. Vanes are not zeroed.
+CUTOFF_HEIGHT = TOUCHDOWN_HEIGHT
 GAMMA = 0.99
 # shaped: potential = -SHAPE_SCALE * distance to the landed state in (height, offset, speed) space.
 SHAPE_SCALE = 5.
@@ -147,9 +147,11 @@ class PdResidual(gym.Wrapper):
 class TouchdownCutoff(gym.Wrapper):
     """cutoff (#437): below CUTOFF_HEIGHT above rest height the throttle command is exactly -1.
 
-    It is LandingPD's touchdown rule moved outside the policy, so a policy trained without PD can
+    It takes only the throttle part of LandingPD's touchdown rule: LandingPD also zeroes the vanes,
+    this wrapper passes the policy's vane commands through. A policy trained without PD can then
     meet the landing test (EDF speed ratio at or below 0.10) without learning the cut itself.
-    Above the height the policy action passes through unchanged.
+    Above the height the whole policy action passes through unchanged. Without this wrapper the
+    #437 cutoff checkpoints do not land (time limit on seeds 1000-1019).
     """
 
     def reset(self, **kwargs):
