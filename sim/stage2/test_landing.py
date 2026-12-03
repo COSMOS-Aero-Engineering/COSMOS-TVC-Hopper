@@ -126,6 +126,24 @@ class LandingTest(unittest.TestCase):
         np.testing.assert_array_equal(trace(21), trace(21))
         self.assertFalse(np.array_equal(trace(21), trace(22)))
 
+    def test_start_options(self):
+        # #438: default height and tilt draw the same numbers as reset without options.
+        env = LandingEnv()
+        for seed in (1000, 1050):
+            plain, _ = env.reset(seed=seed)
+            same, _ = env.reset(seed=seed, options={"height": (0.45, 0.65), "tilt": 0.055})
+            np.testing.assert_array_equal(plain, same)
+        for seed in range(1000, 1020):
+            env.reset(seed=seed, options={"height": (0.65, 1.0), "tilt": 0.11})
+            height = env.data.qpos[2] - env.airframe.rest_height
+            self.assertTrue(0.65 <= height <= 1.0)
+            angles = np.zeros(3)
+            mujoco.mju_quat2Vel(angles, env.data.qpos[3:7], 1.)
+            self.assertLess(np.abs(angles).max(), 0.11 * np.sqrt(3) + 1e-9)
+        for bad in ({"height": 0.5}, {"height": (0.1, 0.2, 0.3)}, {"height": (0.6, 0.5)}, {"tilt": -0.1}):
+            with self.assertRaises(ValueError):
+                env.reset(seed=1000, options=bad)
+
     def test_gravity_and_tilted_thrust(self):
         env = LandingEnv()
         env.reset(seed=1)

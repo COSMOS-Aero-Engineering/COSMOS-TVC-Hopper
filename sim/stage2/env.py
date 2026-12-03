@@ -49,8 +49,11 @@ class LandingEnv(gym.Env):
         self.pad_xy = np.asarray(options.get("pad_xy", (0., 0.)), dtype=float)
         if self.pad_xy.shape != (2,) or not np.isfinite(self.pad_xy).all():
             raise ValueError("options['pad_xy'] must be two finite numbers.")
-        low, high = options.get("height", (0.45, 0.65))
-        tilt = options.get("tilt", 0.055)
+        height = np.asarray(options.get("height", (0.45, 0.65)), dtype=float)
+        tilt = float(options.get("tilt", 0.055))
+        if height.shape != (2,):
+            raise ValueError("options['height'] must be two numbers (low, high).")
+        low, high = height
         if not 0 <= low <= high or not 0 <= tilt < np.pi / 4:
             raise ValueError("options['height'] needs 0 <= low <= high and options['tilt'] 0 <= a < pi/4.")
         mujoco.mj_resetData(self.model, self.data)
