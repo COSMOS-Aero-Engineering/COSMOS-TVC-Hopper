@@ -260,7 +260,7 @@ def train(args):
                 scale = [] if args.residual_scale == RESIDUAL_SCALE else [f"r{args.residual_scale:g}"]
                 tag = "-".join([args.condition, *([] if args.reward == "env" else [args.reward]), *methods, *scale])
                 stem = args.out / f"ppo-{tag}-s{args.seed}-{budget}"
-                self.model.save(stem.with_suffix(".zip"))
+                self.model.save(str(stem) + ".zip")
                 if args.condition == "vecnorm":
                     self.model.get_env().save(str(stem) + ".vecnormalize.pkl")
                 Path(str(stem) + ".json").write_text(json.dumps({
@@ -280,8 +280,8 @@ def load_ppo(path):
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
     path = Path(path)
-    stem = path.with_suffix("") if path.suffix == ".zip" else path
-    model = PPO.load(stem.with_suffix(".zip"), device="cpu")
+    stem = Path(str(path)[:-4]) if path.suffix == ".zip" else path
+    model = PPO.load(str(stem) + ".zip", device="cpu")
     stats = Path(str(stem) + ".vecnormalize.pkl")
     meta_path = Path(str(stem) + ".json")
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
