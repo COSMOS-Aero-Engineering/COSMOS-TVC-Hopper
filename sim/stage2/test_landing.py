@@ -414,6 +414,38 @@ class PpoBudgetTest(unittest.TestCase):
             self.assertEqual(policy.methods, ("residual", "timeobs"))
             row = evaluate_policy(policy, [1000])
             self.assertEqual(row["episodes"], 1)
+            self.assertEqual(meta["residual_scale"], 0.3)
+            self.assertEqual(policy.residual_scale, 0.3)
+            # A non-default scale is in the file name and the .json, and load_ppo restores it (#438).
+            cmd[cmd.index("--out"):cmd.index("--out")] = ["--residual-scale", "0.15"]
+            subprocess.run(cmd, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
+            scaled = load_ppo(Path(tmp) / "ppo-vecnorm-residual-timeobs-shaped-r0.15-s41-128")
+            self.assertEqual(scaled.residual_scale, 0.15)
+
+    def test_impact_penalty_and_residual_scale(self):
+        from .ppo_budget import IMPACT_WEIGHT, make_env, make_eval_env
+        pd = LandingPD(LandingEnv().airframe)
+        # impact subtracts IMPACT_WEIGHT * impact_m_s only on the landed step.
+        penalized, base = make_env("env", ("impact",)), LandingEnv()
+        o, _ = penalized.reset(seed=1000)
+        base.reset(seed=1000)
+        while True:
+            action = pd(o)
+            o, r, terminated, truncated, info = penalized.step(action)
+            _, rb, *_ = base.step(action)
+            if terminated or truncated:
+                break
+            self.assertEqual(r, rb)
+        self.assertEqual(info["outcome"], "landed")
+        self.assertGreater(info["impact_m_s"], 0.)
+        self.assertAlmostEqual(rb - r, IMPACT_WEIGHT * info["impact_m_s"])
+        # The residual scale multiplies the policy action before it is added to PD.
+        half, full = make_eval_env(("residual",), 0.15), make_eval_env(("residual",), 0.3)
+        a, _ = half.reset(seed=1000)
+        full.reset(seed=1000)
+        a1, *_ = half.step(np.ones(5))
+        b1, *_ = full.step(np.full(5, 0.5))
+        np.testing.assert_allclose(a1, b1, rtol=1e-5, atol=1e-6)
 
 
 if __name__ == "__main__":

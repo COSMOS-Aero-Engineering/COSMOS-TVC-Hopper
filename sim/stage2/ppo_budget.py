@@ -15,6 +15,11 @@ past each budget, so its weights come from the last PPO update before that step.
 and timeterm only change the training signal, so evaluation runs on the plain LandingEnv.
 residual (PD output plus a learned correction) and timeobs (elapsed fraction in the observation)
 change what the policy sees or outputs, so evaluate wraps the evaluation env the same way.
+
+impact (#438) is a training-only reward term: a landed episode loses IMPACT_WEIGHT per m/s of its
+largest pad-contact descent speed in the episode (the same value evaluate reports). --residual-scale
+changes RESIDUAL_SCALE for residual and is refused without residual; the value is stored in the
+checkpoint .json and evaluate uses it.
 """
 import argparse
 import json
@@ -34,7 +39,7 @@ CONDITIONS = ("raw", "vecnorm")
 # Training-only reward variants. LandingEnv itself is unchanged; evaluation counts outcomes only.
 REWARDS = ("env", "timeout10")
 # Learning aids (#413). residual and timeobs change the policy interface, so evaluation wraps them too.
-METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm")
+METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm", "impact")
 INTERFACE_METHODS = ("residual", "timeobs")
 GAMMA = 0.99
 # shaped: potential = -SHAPE_SCALE * distance to the landed state in (height, offset, speed) space.
@@ -44,6 +49,9 @@ SHAPE_LENGTHS = (0.5, 0.5, 0.3)  # m, m, m/s: one unit of distance
 CURRICULUM_START = (0.03, 0.10)
 CURRICULUM_END = (0.45, 0.65)
 RESIDUAL_SCALE = 0.3
+# impact: reward lost per m/s of touchdown descent speed in a landed episode. 10 makes the hard-contact
+# limit 0.45 m/s cost 4.5, a little under half of the +10 landing reward.
+IMPACT_WEIGHT = 10.
 
 
 class TimeoutAsFailure(gym.Wrapper):
@@ -119,16 +127,17 @@ class HeightCurriculum(gym.Wrapper):
 
 
 class PdResidual(gym.Wrapper):
-    """residual: the executed action is LandingPD(obs) + RESIDUAL_SCALE * policy action.
+    """residual: the executed action is LandingPD(obs) + scale * policy action (default RESIDUAL_SCALE).
 
     PD's touchdown throttle cut (exactly -1 below 3 mm) passes through unchanged, because the
     landing test needs the EDF speed ratio at or below 0.10 and a positive residual would hold it
     above that.
     """
 
-    def __init__(self, env):
+    def __init__(self, env, scale=RESIDUAL_SCALE):
         super().__init__(env)
         self.pd = LandingPD(env.unwrapped.airframe)
+        self.scale = scale
 
     def reset(self, **kwargs):
         self.last, info = self.env.reset(**kwargs)
@@ -137,9 +146,23 @@ class PdResidual(gym.Wrapper):
     def step(self, action):
         base = self.pd(self.last)
         if base[4] > -1.:
-            base = np.clip(base + RESIDUAL_SCALE * np.clip(action, -1., 1.), -1., 1.)
+            base = np.clip(base + self.scale * np.clip(action, -1., 1.), -1., 1.)
         self.last, reward, terminated, truncated, info = self.env.step(base)
         return self.last, reward, terminated, truncated, info
+
+
+class ImpactPenalty(gym.Wrapper):
+    """impact: a landed episode loses IMPACT_WEIGHT * (largest pad-contact descent speed in the episode, m/s).
+
+    LandingEnv records that speed as impact_m_s. A hard contact already ends with -10, so only
+    landings get the term: a slower landing scores higher than a faster one.
+    """
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = self.env.step(action)
+        if terminated and info.get("outcome") == "landed":
+            reward -= IMPACT_WEIGHT * info["impact_m_s"]
+        return obs, reward, terminated, truncated, info
 
 
 class TimeoutTerminates(gym.Wrapper):
@@ -171,20 +194,25 @@ class ElapsedTime(gym.Wrapper):
         return self.stamp(obs), reward, terminated, truncated, info
 
 
-def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000):
-    """Training env. Wrapper order, inner to outer: curriculum, timeout10, residual, shaped,
+def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000, residual_scale=RESIDUAL_SCALE):
+    """Training env. Wrapper order, inner to outer: curriculum, timeout10, impact, residual, shaped,
     timeterm, timeobs. timeout10 sits inside timeterm so it still sees the truncation."""
     if "shaped" in methods and "timeterm" in methods:
         # timeterm would turn the truncated step into a terminal one while shaped keeps phi(s'),
         # which breaks the invariance argument of shaped.
         raise ValueError("shaped and timeterm cannot be combined.")
+    if "residual" not in methods and residual_scale != RESIDUAL_SCALE:
+        # The scale would change nothing but still be saved in the checkpoint .json.
+        raise ValueError("residual_scale needs the residual method.")
     env = LandingEnv()
     if "curriculum" in methods:
         env = HeightCurriculum(env, n_envs, ramp_steps)
     if reward == "timeout10":
         env = TimeoutAsFailure(env)
+    if "impact" in methods:
+        env = ImpactPenalty(env)
     if "residual" in methods:
-        env = PdResidual(env)
+        env = PdResidual(env, residual_scale)
     if "shaped" in methods:
         env = PotentialShaping(env)
     if "timeterm" in methods:
@@ -194,11 +222,11 @@ def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000):
     return env
 
 
-def make_eval_env(methods=()):
+def make_eval_env(methods=(), residual_scale=RESIDUAL_SCALE):
     """Evaluation env: the plain LandingEnv plus only the wrappers that change the policy interface."""
     env = LandingEnv()
     if "residual" in methods:
-        env = PdResidual(env)
+        env = PdResidual(env, residual_scale)
     if "timeobs" in methods:
         env = ElapsedTime(env)
     return env
@@ -218,7 +246,7 @@ def train(args):
     methods = tuple(args.method)
     venv = make_vec_env(make_env, n_envs=args.envs, seed=args.seed, vec_env_cls=SubprocVecEnv,
                         env_kwargs={"reward": args.reward, "methods": methods, "n_envs": args.envs,
-                                    "ramp_steps": args.ramp_steps})
+                                    "ramp_steps": args.ramp_steps, "residual_scale": args.residual_scale})
     if args.condition == "vecnorm":
         venv = VecNormalize(venv, norm_obs=True, norm_reward=True, gamma=0.99)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -233,14 +261,15 @@ def train(args):
         def _on_step(self):
             while self.pending and self.num_timesteps >= self.pending[0]:
                 budget = self.pending.pop(0)
-                tag = "-".join([args.condition, *([] if args.reward == "env" else [args.reward]), *methods])
+                scale = [] if args.residual_scale == RESIDUAL_SCALE else [f"r{args.residual_scale:g}"]
+                tag = "-".join([args.condition, *([] if args.reward == "env" else [args.reward]), *methods, *scale])
                 stem = args.out / f"ppo-{tag}-s{args.seed}-{budget}"
-                self.model.save(stem.with_suffix(".zip"))
+                self.model.save(str(stem) + ".zip")
                 if args.condition == "vecnorm":
                     self.model.get_env().save(str(stem) + ".vecnormalize.pkl")
                 Path(str(stem) + ".json").write_text(json.dumps({
                     "condition": args.condition, "reward": args.reward, "methods": list(methods),
-                    "seed": args.seed,
+                    "seed": args.seed, "residual_scale": args.residual_scale,
                     "envs": args.envs, "vecnormalize": args.condition == "vecnorm",
                     "budget": budget, "timesteps": self.num_timesteps}), encoding="utf-8")
                 print(json.dumps({"saved": str(stem) + ".zip", "timesteps": self.num_timesteps}), flush=True)
@@ -255,20 +284,22 @@ def load_ppo(path):
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
     path = Path(path)
-    stem = path.with_suffix("") if path.suffix == ".zip" else path
-    model = PPO.load(stem.with_suffix(".zip"), device="cpu")
+    stem = Path(str(path)[:-4]) if path.suffix == ".zip" else path
+    model = PPO.load(str(stem) + ".zip", device="cpu")
     stats = Path(str(stem) + ".vecnormalize.pkl")
     meta_path = Path(str(stem) + ".json")
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     declared = meta.get("vecnormalize")
     methods = tuple(m for m in meta.get("methods", ()) if m in INTERFACE_METHODS)
+    # Checkpoints from before #438 have no residual_scale and were trained with 0.3.
+    scale = meta.get("residual_scale", RESIDUAL_SCALE)
     if declared and not stats.exists():
         raise FileNotFoundError(f"{meta_path.name} says VecNormalize but {stats.name} is missing")
     if declared is False and stats.exists():
         raise ValueError(f"{meta_path.name} says raw observations but {stats.name} exists")
     normalize = None
     if stats.exists():
-        vn = VecNormalize.load(str(stats), DummyVecEnv([lambda: make_eval_env(methods)]))
+        vn = VecNormalize.load(str(stats), DummyVecEnv([lambda: make_eval_env(methods, scale)]))
         vn.training = False
         vn.norm_reward = False
         normalize = vn.normalize_obs
@@ -277,11 +308,12 @@ def load_ppo(path):
         o = obs if normalize is None else normalize(obs[None])[0]
         return model.predict(o, deterministic=True)[0]
     policy.methods = methods
+    policy.residual_scale = scale
     return policy
 
 
 def evaluate_policy(policy, seeds):
-    env = make_eval_env(getattr(policy, "methods", ()))
+    env = make_eval_env(getattr(policy, "methods", ()), getattr(policy, "residual_scale", RESIDUAL_SCALE))
     counts, impacts, times = Counter(), [], []
     try:
         for seed in seeds:
@@ -329,6 +361,7 @@ def main():
     t.add_argument("--reward", choices=REWARDS, default="env")
     t.add_argument("--method", choices=METHODS, nargs="*", default=[])
     t.add_argument("--ramp-steps", type=int, default=400_000)
+    t.add_argument("--residual-scale", type=float, default=RESIDUAL_SCALE)
     t.add_argument("--seed", type=int, default=41)
     t.add_argument("--envs", type=int, default=8)
     t.add_argument("--threads", type=int, default=2)
