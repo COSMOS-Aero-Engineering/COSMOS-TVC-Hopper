@@ -133,7 +133,7 @@ uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_bud
 - 추론: 정책은 매 스텝의 시간 비용을 줄이는 쪽으로 하강을 빠르게 했다. 근거는 착륙 시각 변화뿐이고, 보상 항목별 기여는 재지 않았다.
 - 한계: `residual`이 착륙하는 것은 PD가 이미 착륙하기 때문이다. 착지 직전 스로틀 차단도 PD가 한다. 학습한 몫은 PD 위에 더하는 보정이다.
 - 한계: `residual`의 착지 하강 속도 최댓값은 0.407-0.431 m/s로 PD(0.304 m/s)보다 크고, 강한 접촉 문턱 0.45 m/s에 가깝다. 평가 100회에서 강한 접촉은 0이다. 보상에 접촉 속도 항이 없다.
-- 한계: 실패한 다섯 방법은 학습 seed 41 하나만 쟀다. `residual`의 배율 0.3 바꾸기는 시험하지 않았다. 방법끼리 합친 조합은 아래 §PD 없이 착륙하는 조합(#437)에서 쟀다.
+- 한계: 실패한 다섯 방법은 학습 seed 41 하나만 쟀다. `residual`의 배율 0.3 바꾸기는 아래 §착지 하강 속도 줄이기(#438)에서 쟀다. 방법끼리 합친 조합은 아래 §PD 없이 착륙하는 조합(#437)에서 쟀다.
 - 한계: 노이즈가 있는 추정 피드백, 도메인 랜덤화, 실기 성능은 이 표에 없다.
 
 ### PD 없이 착륙하는 조합 (#437)
@@ -177,6 +177,36 @@ uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_bud
 - 한계: `shaped` + `curriculum`의 seed 41 착지 하강 속도 최댓값은 0.447 m/s로 강한 접촉 문턱 0.45 m/s와 0.003 m/s 차이다. seed 51에서는 강한 접촉이 2회 났다.
 - 한계: `cutoff`의 평균 착륙 시각은 seed마다 1.09-1.55 s로 PD(2.27 s)보다 짧다. 보상에 접촉 속도 항이 없다(#438).
 - 한계: 노이즈가 있는 추정 피드백, 도메인 랜덤화, 실기 성능은 이 표에 없다. 실기의 `cutoff`는 높이 추정이 필요하다.
+
+### 착지 하강 속도 줄이기 (#438)
+
+**2026-12-03 결과: `residual`에 착지 하강 속도 벌점(`impact`)을 더하면 학습 seed 3개 모두 착륙 100/100이고, 착지 하강 속도 최댓값이 PD(0.304 m/s)보다 작다. 잔차 배율을 0.15로 줄이면 오히려 커진다.** 결정은 `residual` + `impact`다.
+
+| 방법 | 학습 seed | 1M 결과 (평가 seed 1000-1099) | 착지 하강 속도 최댓값 | 평균 착륙 시각 |
+|---|---|---|---|---|
+| `residual` + `impact` | 41 | 착륙 100 | 0.216 m/s | 1.20 s |
+| `residual` + `impact` | 51 | 착륙 100 | 0.292 m/s | 1.19 s |
+| `residual` + `impact` | 61 | 착륙 100 | 0.248 m/s | 1.20 s |
+| `residual`, 배율 0.15 | 41 | 착륙 100 | 0.427 m/s | 1.28 s |
+| `residual`, 배율 0.15 | 51 | 착륙 99, 강한 접촉 1 | 0.430 m/s | 1.30 s |
+| `residual`, 배율 0.15 | 61 | 착륙 99, 강한 접촉 1 | 0.442 m/s | 1.29 s |
+| PD | | 착륙 100 | 0.304 m/s | 2.27 s |
+
+`impact`는 학습 보상에만 있다. 착륙한 에피소드는 착지 하강 속도 최댓값 1 m/s마다 `IMPACT_WEIGHT`(10)를 잃는다. 평가는 그대로 `LandingEnv`로 한다. `--residual-scale`은 체크포인트 `.json`에 저장되고 평가가 읽는다.
+
+```powershell
+python ship.py capped 4G -- uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget train --condition vecnorm --reward env --method residual impact --seed 41 --envs 4 --threads 1 --budgets 1000000 --out sim/runs/stage2/438
+python ship.py capped 4G -- uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget train --condition vecnorm --reward env --method residual --residual-scale 0.15 --seed 41 --envs 4 --threads 1 --budgets 1000000 --out sim/runs/stage2/438
+```
+
+- 확인한 사실: `impact`를 더해도 평균 착륙 시각은 1.19-1.20 s로 PD(2.27 s)의 약 절반이다. 하강은 여전히 빠르고, 착지 직전 속도만 줄었다.
+- 한계: seed 51의 최댓값 0.292 m/s는 PD와 0.012 m/s 차이다. 평가 seed 1000-1099 한 묶음으로만 쟀다.
+- 한계: 더 큰 시작 높이와 자세 범위에서는 재지 않았다. #438의 두 번째 할 일로 남는다.
+- `residual` + `impact`의 1M 체크포인트 3개는 [checkpoints/](checkpoints/)에 있다. 배율 0.15의 체크포인트는 커밋하지 않았으니 그 행은 학습 명령을 다시 돌려야 확인할 수 있다(seed마다 약 20-30분).
+
+```powershell
+uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget evaluate sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s41-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s51-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s61-1000000.zip
+```
 
 ## 지상 출발 임무
 
