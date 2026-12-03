@@ -17,8 +17,9 @@ residual (PD output plus a learned correction) and timeobs (elapsed fraction in 
 change what the policy sees or outputs, so evaluate wraps the evaluation env the same way.
 
 impact (#438) is a training-only reward term: a landed episode loses IMPACT_WEIGHT per m/s of its
-largest touchdown descent speed. --residual-scale changes RESIDUAL_SCALE for residual; the value is
-stored in the checkpoint .json and evaluate uses it.
+largest pad-contact descent speed in the episode (the same value evaluate reports). --residual-scale
+changes RESIDUAL_SCALE for residual and is refused without residual; the value is stored in the
+checkpoint .json and evaluate uses it.
 """
 import argparse
 import json
@@ -126,7 +127,7 @@ class HeightCurriculum(gym.Wrapper):
 
 
 class PdResidual(gym.Wrapper):
-    """residual: the executed action is LandingPD(obs) + RESIDUAL_SCALE * policy action.
+    """residual: the executed action is LandingPD(obs) + scale * policy action (default RESIDUAL_SCALE).
 
     PD's touchdown throttle cut (exactly -1 below 3 mm) passes through unchanged, because the
     landing test needs the EDF speed ratio at or below 0.10 and a positive residual would hold it
@@ -151,7 +152,7 @@ class PdResidual(gym.Wrapper):
 
 
 class ImpactPenalty(gym.Wrapper):
-    """impact: a landed episode loses IMPACT_WEIGHT * (largest touchdown descent speed, m/s).
+    """impact: a landed episode loses IMPACT_WEIGHT * (largest pad-contact descent speed in the episode, m/s).
 
     LandingEnv records that speed as impact_m_s. A hard contact already ends with -10, so only
     landings get the term: a slower landing scores higher than a faster one.
@@ -200,6 +201,9 @@ def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000, residual_sc
         # timeterm would turn the truncated step into a terminal one while shaped keeps phi(s'),
         # which breaks the invariance argument of shaped.
         raise ValueError("shaped and timeterm cannot be combined.")
+    if "residual" not in methods and residual_scale != RESIDUAL_SCALE:
+        # The scale would change nothing but still be saved in the checkpoint .json.
+        raise ValueError("residual_scale needs the residual method.")
     env = LandingEnv()
     if "curriculum" in methods:
         env = HeightCurriculum(env, n_envs, ramp_steps)

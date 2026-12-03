@@ -159,7 +159,11 @@ python ship.py capped 4G -- uv run --locked --package cosmos-sim --extra stage2 
 - 확인한 사실: `impact`를 더해도 평균 착륙 시각은 1.19-1.20 s로 PD(2.27 s)의 약 절반이다. 하강은 여전히 빠르고, 착지 직전 속도만 줄었다.
 - 한계: seed 51의 최댓값 0.292 m/s는 PD와 0.012 m/s 차이다. 평가 seed 1000-1099 한 묶음으로만 쟀다.
 - 한계: 더 큰 시작 높이와 자세 범위에서는 재지 않았다. #438의 두 번째 할 일로 남는다.
-- 이 체크포인트들은 커밋하지 않았다. 표를 확인하려면 학습 명령을 다시 돌린다(방법마다 약 20-30분).
+- `residual` + `impact`의 1M 체크포인트 3개는 [checkpoints/](checkpoints/)에 있다. 배율 0.15의 체크포인트는 커밋하지 않았으니 그 행은 학습 명령을 다시 돌려야 확인할 수 있다(seed마다 약 20-30분).
+
+```powershell
+uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget evaluate sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s41-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s51-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s61-1000000.zip
+```
 
 ## 지상 출발 임무
 
