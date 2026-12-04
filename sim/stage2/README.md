@@ -166,6 +166,8 @@ python ship.py capped 4G -- uv run --locked --package cosmos-sim --extra stage2 
 uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget evaluate --skip-pd sim/stage2/checkpoints/ppo-vecnorm-cutoff-s41-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-cutoff-s51-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-cutoff-s61-1000000.zip
 ```
 
+`--seed 51`, `--seed 61`로 나머지 두 개를 학습한다. 래퍼 없는 결과는 `evaluate --without cutoff --episodes 20`으로 다시 잰다. 착지 하강 속도 최댓값은 착륙한 에피소드만 센다(강한 접촉 에피소드는 빠진다).
+
 `cutoff`와 `shaped` + `curriculum`의 1M 체크포인트 3개씩을 [checkpoints/](checkpoints/)에 넣었다. `shaped` + `curriculum`은 `--method shaped curriculum`으로 학습한다(학습 하나에 약 20-25분, 부장 Windows PC).
 
 - 확인한 사실: `cutoff` 없는 기본 PPO(`vecnorm`, 학습 seed 41)는 1M에서 시간 초과 100이다(§PPO 착륙률). 같은 설정에 `cutoff`만 더하면 학습 seed 41, 51, 61 모두 착륙 100이다.

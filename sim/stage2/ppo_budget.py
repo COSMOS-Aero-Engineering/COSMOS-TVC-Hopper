@@ -373,6 +373,8 @@ def evaluate(args):
         env.close()
     for path in args.models:
         policy = load_ppo(path)
+        # --without drops evaluation wrappers the checkpoint asks for, e.g. to see cutoff's share (#437).
+        policy.methods = tuple(m for m in policy.methods if m not in args.without)
         rows.append({"policy": str(path), "methods": list(policy.methods), **evaluate_policy(policy, seeds, options)})
     for row in rows:
         print(json.dumps(row), flush=True)
@@ -402,6 +404,8 @@ def main():
     e.add_argument("models", type=Path, nargs="*")
     e.add_argument("--episodes", type=int, default=len(EVAL_SEEDS))
     e.add_argument("--skip-pd", action="store_true")
+    e.add_argument("--without", choices=INTERFACE_METHODS, nargs="+", default=[],
+                   help="evaluate without these wrappers even if the checkpoint was trained with them")
     e.add_argument("--json", type=Path)
     # #438: starts outside the default range (LandingEnv.reset options). Defaults reproduce the table.
     e.add_argument("--height", type=float, nargs=2, default=[0.45, 0.65], metavar=("LOW", "HIGH"))
