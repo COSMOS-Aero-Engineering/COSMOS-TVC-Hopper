@@ -340,12 +340,12 @@ def load_ppo(path):
     return policy
 
 
-def evaluate_policy(policy, seeds):
+def evaluate_policy(policy, seeds, options=None):
     env = make_eval_env(getattr(policy, "methods", ()), getattr(policy, "residual_scale", RESIDUAL_SCALE))
     counts, impacts, times = Counter(), [], []
     try:
         for seed in seeds:
-            obs, _ = env.reset(seed=seed)
+            obs, _ = env.reset(seed=seed, options=options)
             while True:
                 obs, _, terminated, truncated, info = env.step(policy(obs))
                 if terminated or truncated:
@@ -365,19 +365,20 @@ def evaluate_policy(policy, seeds):
 
 def evaluate(args):
     seeds = list(EVAL_SEEDS)[:args.episodes]
+    options = {"height": tuple(args.height), "tilt": args.tilt}
     rows = []
     if not args.skip_pd:
         env = LandingEnv()
-        rows.append({"policy": "pd", **evaluate_policy(LandingPD(env.airframe), seeds)})
+        rows.append({"policy": "pd", **evaluate_policy(LandingPD(env.airframe), seeds, options)})
         env.close()
     for path in args.models:
         policy = load_ppo(path)
-        rows.append({"policy": str(path), "methods": list(policy.methods), **evaluate_policy(policy, seeds)})
+        rows.append({"policy": str(path), "methods": list(policy.methods), **evaluate_policy(policy, seeds, options)})
     for row in rows:
         print(json.dumps(row), flush=True)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps({"eval_seeds": [seeds[0], seeds[-1]], "rows": rows}, indent=1),
+        args.json.write_text(json.dumps({"eval_seeds": [seeds[0], seeds[-1]], "start": options, "rows": rows}, indent=1),
                              encoding="utf-8")
 
 
@@ -402,6 +403,9 @@ def main():
     e.add_argument("--episodes", type=int, default=len(EVAL_SEEDS))
     e.add_argument("--skip-pd", action="store_true")
     e.add_argument("--json", type=Path)
+    # #438: starts outside the default range (LandingEnv.reset options). Defaults reproduce the table.
+    e.add_argument("--height", type=float, nargs=2, default=[0.45, 0.65], metavar=("LOW", "HIGH"))
+    e.add_argument("--tilt", type=float, default=0.055)
     args = parser.parse_args()
     if args.command == "train":
         train(args)
