@@ -415,6 +415,24 @@ class PpoBudgetTest(unittest.TestCase):
         o, _ = ground.reset(seed=0, options={"start": "ground"})
         self.assertAlmostEqual(o[2], ground.unwrapped.airframe.rest_height, places=6)
 
+    def test_cutoff_forces_throttle_off_on_the_pad(self):
+        from .ppo_budget import make_env, make_eval_env
+        for env in (make_env("env", ("cutoff",)), make_eval_env(("cutoff",))):
+            env.reset(seed=0, options={"start": "ground"})
+            seen = []
+            inner = env.env.step
+            env.env.step = lambda a: (seen.append(np.array(a)), inner(a))[1]
+            env.step(np.ones(5, dtype=np.float32))
+            self.assertEqual(seen[-1][4], -1.)
+            self.assertTrue(np.all(seen[-1][:4] == 1.))
+        air = make_env("env", ("cutoff",))
+        air.reset(seed=0)
+        seen = []
+        inner = air.env.step
+        air.env.step = lambda a: (seen.append(np.array(a)), inner(a))[1]
+        air.step(np.full(5, 0.5, dtype=np.float32))
+        self.assertEqual(seen[-1][4], 0.5)
+
     def test_interface_methods_round_trip(self):
         import subprocess
         import sys
@@ -439,6 +457,10 @@ class PpoBudgetTest(unittest.TestCase):
             subprocess.run(cmd, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
             scaled = load_ppo(Path(tmp) / "ppo-vecnorm-residual-timeobs-shaped-r0.15-s41-128")
             self.assertEqual(scaled.residual_scale, 0.15)
+            # cutoff is restored from the .json so evaluate applies it (#437).
+            cut = cmd[:cmd.index("--method") + 1] + ["cutoff"] + cmd[cmd.index("--envs"):cmd.index("--residual-scale")] + cmd[cmd.index("--out"):]
+            subprocess.run(cut, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
+            self.assertEqual(load_ppo(Path(tmp) / "ppo-vecnorm-cutoff-s41-128").methods, ("cutoff",))
 
     def test_impact_penalty_and_residual_scale(self):
         from .ppo_budget import IMPACT_WEIGHT, make_env, make_eval_env

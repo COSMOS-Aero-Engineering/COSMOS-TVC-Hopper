@@ -87,7 +87,7 @@ uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_bud
 
 **2026-11-21 결과: PD 출력에 더하는 잔차 정책(`residual`)만 착륙한다. 학습 seed 41, 51, 61 모두 1M에서 평가 seed 1000-1099의 100/100이다. PD 없이 학습한 후보는 (a)(b)(e)(f)가 1M까지, (d)가 4M까지 착륙 0/100이다.** 결정은 `residual`이다. 단, 이것은 PPO 단독이 착륙을 배웠다는 뜻이 아니다. 학습한 `residual`의 착지 하강 속도 최댓값은 0.407-0.431 m/s로 강한 접촉 문턱 0.45 m/s에 가깝다(아래 한계).
 
-`ppo_budget.py train --method`가 후보를 학습용 래퍼로 더한다. `LandingEnv`와 평가 판정은 그대로다. `residual`·`timeobs`만 평가 env에도 같은 래퍼를 씌운다.
+`ppo_budget.py train --method`가 후보를 학습용 래퍼로 더한다. `LandingEnv`와 평가 판정은 그대로다. `residual`·`timeobs`·`cutoff`만 평가 env에도 같은 래퍼를 씌운다.
 
 | 방법 | 후보 | 내용 |
 |---|---|---|
@@ -97,6 +97,7 @@ uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_bud
 | 4M 예산 | (d) | `vecnorm` 기본 보상으로 2M, 4M까지 학습한다 |
 | `timeobs` | (e) | 관측에 `steps/max_steps`를 더한다(19개) |
 | `timeterm` | (f) | 시간 초과를 종료(terminated)로 보고한다. SB3가 `V(s′)`를 더하지 않는다 |
+| `cutoff` | #437 | 관측 높이가 정지 높이보다 3 mm 안이면 정책의 스로틀 대신 −1(정지)을 넣는다. 정책 밖 규칙이다 |
 
 학습 설정은 #296과 같다. `vecnorm`, 환경 4개, `n_steps=512`, `batch_size=256`. 평가 seed 1000-1099, 100회. 아래는 학습 seed 41이다. 칸은 종료 원인별 횟수다.
 
@@ -132,8 +133,52 @@ uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_bud
 - 추론: 정책은 매 스텝의 시간 비용을 줄이는 쪽으로 하강을 빠르게 했다. 근거는 착륙 시각 변화뿐이고, 보상 항목별 기여는 재지 않았다.
 - 한계: `residual`이 착륙하는 것은 PD가 이미 착륙하기 때문이다. 착지 직전 스로틀 차단도 PD가 한다. 학습한 몫은 PD 위에 더하는 보정이다.
 - 한계: `residual`의 착지 하강 속도 최댓값은 0.407-0.431 m/s로 PD(0.304 m/s)보다 크고, 강한 접촉 문턱 0.45 m/s에 가깝다. 평가 100회에서 강한 접촉은 0이다. 보상에 접촉 속도 항이 없다.
-- 한계: 실패한 다섯 방법은 학습 seed 41 하나만 쟀다. 방법끼리 합친 조합(예: `shaped` + `curriculum`)과 `residual`의 배율 0.3 바꾸기는 시험하지 않았다.
+- 한계: 실패한 다섯 방법은 학습 seed 41 하나만 쟀다. `residual`의 배율 0.3 바꾸기는 아래 §착지 하강 속도 줄이기(#438)에서 쟀다. 방법끼리 합친 조합은 아래 §PD 없이 착륙하는 조합(#437)에서 쟀다.
 - 한계: 노이즈가 있는 추정 피드백, 도메인 랜덤화, 실기 성능은 이 표에 없다.
+
+### PD 없이 착륙하는 조합 (#437)
+
+**2026-12-02 결과: PD 없이 학습한 PPO가 착지 스로틀 차단 규칙(`cutoff`)과 함께 착륙한다. 학습 seed 41, 51, 61 모두 1M에서 평가 seed 1000-1099의 100/100이다. 규칙 없이 착륙한 조합은 `shaped` + `curriculum`뿐이고, 300회 중 298회 착륙, 2회 강한 접촉이다.** 결정은 `cutoff`다. 세 seed 모두 착륙하고 착지 하강 속도 최댓값이 더 작다. 포기한 것: `cutoff`에서는 착지 직전 스로틀 차단을 정책이 아니라 규칙이 한다. 래퍼를 빼면 착륙하지 않는다(아래). 스로틀 차단까지 정책이 배운 후보는 `shaped` + `curriculum`이라서 그 체크포인트도 남긴다.
+
+학습 설정은 위 표와 같다(`vecnorm`, 기본 보상, 환경 4개). 학습 seed 41에서 조합 네 개를 쟀다.
+
+| 방법 | 1M | 착지 하강 속도 최댓값 | 평균 착륙 시각 |
+|---|---|---|---|
+| `shaped` + `curriculum` | 착륙 100 | 0.447 m/s | 0.98 s |
+| `timeobs` + `curriculum` | 강한 접촉 100 | | |
+| `cutoff` | 착륙 100 | 0.372 m/s | 1.55 s |
+| `cutoff` + `curriculum` | 시간 초과 100 | | |
+
+착륙한 두 방법을 학습 seed 3개로 다시 쟀다.
+
+| 방법 | 학습 seed | 1M | 착지 하강 속도 최댓값 | 평균 착륙 시각 |
+|---|---|---|---|---|
+| `cutoff` | 41 | 착륙 100 | 0.372 m/s | 1.55 s |
+| `cutoff` | 51 | 착륙 100 | 0.363 m/s | 1.09 s |
+| `cutoff` | 61 | 착륙 100 | 0.283 m/s | 1.17 s |
+| `shaped` + `curriculum` | 41 | 착륙 100 | 0.447 m/s | 0.98 s |
+| `shaped` + `curriculum` | 51 | 착륙 98, 강한 접촉 2 | 0.372 m/s | 0.98 s |
+| `shaped` + `curriculum` | 61 | 착륙 100 | 0.363 m/s | 1.04 s |
+| PD | | 착륙 100 | 0.304 m/s | 2.27 s |
+
+```powershell
+python ship.py capped 4G -- uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget train --condition vecnorm --method cutoff --seed 41 --envs 4 --threads 1 --budgets 1000000 --out sim/runs/stage2/437
+uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget evaluate --skip-pd sim/stage2/checkpoints/ppo-vecnorm-cutoff-s41-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-cutoff-s51-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-cutoff-s61-1000000.zip
+```
+
+`--seed 51`, `--seed 61`로 나머지 두 개를 학습한다. 래퍼 없는 결과는 `evaluate --without cutoff --episodes 20`으로 다시 잰다. 착지 하강 속도 최댓값은 착륙한 에피소드만 센다(강한 접촉 에피소드는 빠진다).
+
+`cutoff`와 `shaped` + `curriculum`의 1M 체크포인트 3개씩을 [checkpoints/](checkpoints/)에 넣었다. `shaped` + `curriculum`은 `--method shaped curriculum`으로 학습한다(학습 하나에 약 20-25분, 부장 Windows PC).
+
+- 확인한 사실: `cutoff` 없는 기본 PPO(`vecnorm`, 학습 seed 41)는 1M에서 시간 초과 100이다(§PPO 착륙률). 같은 설정에 `cutoff`만 더하면 학습 seed 41, 51, 61 모두 착륙 100이다.
+- 확인한 사실: `cutoff` + `curriculum`의 시간 초과는 seed 1000-1009에서 정지 높이 위 0.35-0.49 m에 떠서 끝났다. 마지막 1 s의 스로틀 명령 평균은 0.63-0.76이다. 기체가 3 mm 안으로 내려오지 않아서 `cutoff`가 한 번도 동작하지 않았다.
+- 확인한 사실: `cutoff` 체크포인트 3개를 래퍼 없이 `LandingEnv`에서 평가하면 seed 1000-1019의 20회 모두 시간 초과다. 정책은 바닥 근처까지 내려오는 것을 배웠고, 착륙 판정의 EDF 속도 비율 0.10 이하는 규칙이 만든다. 실기에 쓰려면 펌웨어에도 같은 차단 규칙이 있어야 한다.
+- 확인한 사실: `cutoff`는 스로틀만 −1로 바꾸고 베인 명령은 정책 값을 그대로 넘긴다. `LandingPD`는 3 mm 안에서 베인도 0으로 둔다.
+- 확인한 사실: `shaped` + `curriculum`은 `cutoff` 없이 착륙한다. 스로틀을 끄는 것도 정책이 했다.
+- 추론: 기본 PPO가 떠 있는 국소해에 머문 이유 중 하나는, 착지한 뒤 스로틀까지 0.10 아래로 낮춰야 착륙 보상을 받는 조건으로 보인다. 학습 중에 착륙 보상에 닿기 어렵다. 근거는 `cutoff` 하나만 더해서 결과가 바뀐 것뿐이다. `curriculum`과 함께 쓰면 다시 떠 있는 이유는 재지 않았다.
+- 한계: `shaped` + `curriculum`의 seed 41 착지 하강 속도 최댓값은 0.447 m/s로 강한 접촉 문턱 0.45 m/s와 0.003 m/s 차이다. seed 51에서는 강한 접촉이 2회 났다.
+- 한계: `cutoff`의 평균 착륙 시각은 seed마다 1.09-1.55 s로 PD(2.27 s)보다 짧다. 보상에 접촉 속도 항이 없다(#438).
+- 한계: 노이즈가 있는 추정 피드백, 도메인 랜덤화, 실기 성능은 이 표에 없다. 실기의 `cutoff`는 높이 추정이 필요하다.
 
 ### 착지 하강 속도 줄이기 (#438)
 

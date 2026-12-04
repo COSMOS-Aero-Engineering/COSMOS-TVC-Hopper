@@ -13,8 +13,8 @@ past each budget, so its weights come from the last PPO update before that step.
 
 --method (#413) adds learning aids on top of LandingEnv, which stays unchanged. shaped, curriculum
 and timeterm only change the training signal, so evaluation runs on the plain LandingEnv.
-residual (PD output plus a learned correction) and timeobs (elapsed fraction in the observation)
-change what the policy sees or outputs, so evaluate wraps the evaluation env the same way.
+residual (PD output plus a learned correction), timeobs (elapsed fraction in the observation)
+and cutoff (throttle forced to -1 below 3 mm, #437) change what the policy sees or outputs, so evaluate wraps the evaluation env the same way.
 
 impact (#438) is a training-only reward term: a landed episode loses IMPACT_WEIGHT per m/s of its
 largest pad-contact descent speed in the episode (the same value evaluate reports). --residual-scale
@@ -30,7 +30,7 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 
-from .control import LandingPD
+from .control import TOUCHDOWN_HEIGHT, LandingPD
 from .env import LandingEnv
 
 EVAL_SEEDS = range(1000, 1100)
@@ -39,8 +39,10 @@ CONDITIONS = ("raw", "vecnorm")
 # Training-only reward variants. LandingEnv itself is unchanged; evaluation counts outcomes only.
 REWARDS = ("env", "timeout10")
 # Learning aids (#413). residual and timeobs change the policy interface, so evaluation wraps them too.
-METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm", "impact")
-INTERFACE_METHODS = ("residual", "timeobs")
+METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm", "cutoff", "impact")
+INTERFACE_METHODS = ("residual", "timeobs", "cutoff")
+# cutoff (#437): LandingPD's 3 mm throttle cut only, applied outside the policy. Vanes are not zeroed.
+CUTOFF_HEIGHT = TOUCHDOWN_HEIGHT
 GAMMA = 0.99
 # shaped: potential = -SHAPE_SCALE * distance to the landed state in (height, offset, speed) space.
 SHAPE_SCALE = 5.
@@ -151,6 +153,28 @@ class PdResidual(gym.Wrapper):
         return self.last, reward, terminated, truncated, info
 
 
+class TouchdownCutoff(gym.Wrapper):
+    """cutoff (#437): below CUTOFF_HEIGHT above rest height the throttle command is exactly -1.
+
+    It takes only the throttle part of LandingPD's touchdown rule: LandingPD also zeroes the vanes,
+    this wrapper passes the policy's vane commands through. A policy trained without PD can then
+    meet the landing test (EDF speed ratio at or below 0.10) without learning the cut itself.
+    Above the height the whole policy action passes through unchanged. Without this wrapper the
+    #437 cutoff checkpoints do not land (time limit on seeds 1000-1019).
+    """
+
+    def reset(self, **kwargs):
+        self.last, info = self.env.reset(**kwargs)
+        return self.last, info
+
+    def step(self, action):
+        action = np.array(action, dtype=np.float32)
+        if self.last[2] - self.env.unwrapped.airframe.rest_height < CUTOFF_HEIGHT:
+            action[4] = -1.
+        self.last, reward, terminated, truncated, info = self.env.step(action)
+        return self.last, reward, terminated, truncated, info
+
+
 class ImpactPenalty(gym.Wrapper):
     """impact: a landed episode loses IMPACT_WEIGHT * (largest pad-contact descent speed in the episode, m/s).
 
@@ -195,7 +219,7 @@ class ElapsedTime(gym.Wrapper):
 
 
 def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000, residual_scale=RESIDUAL_SCALE):
-    """Training env. Wrapper order, inner to outer: curriculum, timeout10, impact, residual, shaped,
+    """Training env. Wrapper order, inner to outer: curriculum, timeout10, impact, residual, cutoff, shaped,
     timeterm, timeobs. timeout10 sits inside timeterm so it still sees the truncation."""
     if "shaped" in methods and "timeterm" in methods:
         # timeterm would turn the truncated step into a terminal one while shaped keeps phi(s'),
@@ -213,6 +237,8 @@ def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000, residual_sc
         env = ImpactPenalty(env)
     if "residual" in methods:
         env = PdResidual(env, residual_scale)
+    if "cutoff" in methods:
+        env = TouchdownCutoff(env)
     if "shaped" in methods:
         env = PotentialShaping(env)
     if "timeterm" in methods:
@@ -227,6 +253,8 @@ def make_eval_env(methods=(), residual_scale=RESIDUAL_SCALE):
     env = LandingEnv()
     if "residual" in methods:
         env = PdResidual(env, residual_scale)
+    if "cutoff" in methods:
+        env = TouchdownCutoff(env)
     if "timeobs" in methods:
         env = ElapsedTime(env)
     return env
@@ -345,6 +373,8 @@ def evaluate(args):
         env.close()
     for path in args.models:
         policy = load_ppo(path)
+        # --without drops evaluation wrappers the checkpoint asks for, e.g. to see cutoff's share (#437).
+        policy.methods = tuple(m for m in policy.methods if m not in args.without)
         rows.append({"policy": str(path), "methods": list(policy.methods), **evaluate_policy(policy, seeds, options)})
     for row in rows:
         print(json.dumps(row), flush=True)
@@ -374,6 +404,8 @@ def main():
     e.add_argument("models", type=Path, nargs="*")
     e.add_argument("--episodes", type=int, default=len(EVAL_SEEDS))
     e.add_argument("--skip-pd", action="store_true")
+    e.add_argument("--without", choices=INTERFACE_METHODS, nargs="+", default=[],
+                   help="evaluate without these wrappers even if the checkpoint was trained with them")
     e.add_argument("--json", type=Path)
     # #438: starts outside the default range (LandingEnv.reset options). Defaults reproduce the table.
     e.add_argument("--height", type=float, nargs=2, default=[0.45, 0.65], metavar=("LOW", "HIGH"))
