@@ -20,6 +20,11 @@ const CAD = {
   top_plate_z: 180,     // 01-avionics §7.7 상판 178~182
 };
 
+// Stage 2의 배기면 기준 CG(기체 좌표, mm). sim/stage2/model.py Airframe.cg(cad/cg 부품표의 점 질량)를
+// 2026-12-02 main 0aadede에서 출력한 값이다. 부품표가 바뀌면 다시 출력해서 고친다(#304).
+// 착지 상태에서 패드 바닥(z = -148 mm)이 바닥면에 닿는다: rest_height = 83.76 + 148 = 231.76 mm.
+export const STAGE2_CG_MM = [0.17, -0.40, 83.76];
+
 // 베인 1~4 = FWD / LEFT / AFT / RIGHT (01-avionics §1)
 const VANE_AZ_DEG = [0, 90, 180, 270];
 export const VANE_COLORS = [0xe4572e, 0x29a3a3, 0x8659be, 0xd09b13];
@@ -40,9 +45,11 @@ function place(mesh, x, y, z) {
   return mesh;
 }
 
-export function buildHopper() {
+export function buildHopper({ ghost = false } = {}) {
   const g = new THREE.Group();
-  const grey = new THREE.MeshStandardMaterial({ color: 0x9aa3b2, metalness: 0.2, roughness: 0.6 });
+  // ghost: 비교 로그용 반투명 모델. 재질을 모두 반투명으로 바꾼다.
+  const mat = (opts) => new THREE.MeshStandardMaterial(ghost ? { ...opts, transparent: true, opacity: 0.35, depthWrite: false } : opts);
+  const grey = mat({ color: 0x9aa3b2, metalness: 0.2, roughness: 0.6 });
 
   // EDF 하우징: 원통 축이 body Z = three Y라서 CylinderGeometry 기본 방향 그대로 쓴다
   const edf = new THREE.Mesh(
@@ -73,7 +80,7 @@ export function buildHopper() {
     const hinge = new THREE.Group();
     const plate = new THREE.Mesh(
       new THREE.BoxGeometry(span, CAD.vane_chord, CAD.vane_thick),
-      new THREE.MeshStandardMaterial({ color: VANE_COLORS[i] }));
+      mat({ color: VANE_COLORS[i] }));
     hinge.add(plate);
     pivot.add(hinge);
     g.add(pivot);
@@ -81,7 +88,7 @@ export function buildHopper() {
   });
 
   // 다리 4개: 45° 계열 (01-avionics §1), 베인링 하단에서 발까지
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x3b4252 });
+  const legMat = mat({ color: 0x3b4252 });
   for (const az of [45, 135, 225, 315]) {
     const a = THREE.MathUtils.degToRad(az);
     const top = bodyToThreeVec((CAD.vane_ring_od / 2) * Math.cos(a), (CAD.vane_ring_od / 2) * Math.sin(a), CAD.vane_ring_bot_z);
@@ -99,7 +106,7 @@ export function buildHopper() {
 
   // FWD 표시 화살표 (+X 방향)
   const fwd = new THREE.ArrowHelper(bodyToThreeVec(1, 0, 0), bodyToThreeVec(0, 0, CAD.top_plate_z + 4), 110, 0xe4572e, 18, 10);
-  g.add(fwd);
+  if (!ghost) g.add(fwd);
 
   return { group: g, vanes };
 }
