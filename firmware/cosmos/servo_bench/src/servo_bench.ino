@@ -15,6 +15,7 @@
 //        서보 5V는 Teensy USB 5V(VUSB) 또는 UBEC 5V에서 준다. Teensy 3.3V 핀은 서보 전원으로 쓰지 않는다.
 //        서보를 둘 이상 동시에 돌리거나 베인 부하를 달 때는 UBEC를 쓴다. 서보가 움직일 때 Teensy가
 //        재부팅하면 UBEC로 바꾸고 이슈에 적는다. USB 전류만으로 충분한지는 확인하지 못했다.
+//        명령을 받은 서보는 끄기 전까지 마지막 펄스를 계속 낸다. 1-4번에 차례로 명령하면 4개가 함께 힘을 쓴다.
 //        배선은 USB를 뽑은 상태에서 바꾼다.
 //
 // 명령 (시리얼 모니터에서 한 줄 입력 후 Enter):
@@ -47,7 +48,7 @@ constexpr int      SERVO_MIN_US        = 1000;       // 하한 (기계 끝 확�
 constexpr int      SERVO_MAX_US        = 2000;       // 상한 (기계 끝 확인 후 조정)
 
 Servo servos[SERVO_COUNT];
-int   servoUs[SERVO_COUNT]  = {0, 0, 0, 0};   // 마지막으로 낸 펄스폭. 0 = 출력 없음
+int   servoUs[SERVO_COUNT]  = {};   // 마지막으로 낸 펄스폭. 0 = 출력 없음
 uint8_t currentServo = 1;                // 사람이 쓰는 번호(1-4)
 
 char   lineBuf[32];
@@ -202,10 +203,13 @@ void setup() {
 
   Serial.println("# COSMOS servo bench");
   Serial.println("# 혼을 끼우지 않은 서보로 시작. EDF·ESC 연결 금지. 명령: <us> / <번호> <us> / 빈 줄=끔 / ?");
-  Serial.print("# 서보 1 = 핀 ");
-  Serial.print(SERVO_PIN[0]);
-  Serial.print(", 서보 2 = 핀 ");
-  Serial.println(SERVO_PIN[1]);
+  for (uint8_t i = 0; i < SERVO_COUNT; i++) {
+    Serial.print(i == 0 ? "# 서보 " : ", 서보 ");
+    Serial.print(i + 1);
+    Serial.print(" = 핀 ");
+    Serial.print(SERVO_PIN[i]);
+  }
+  Serial.println();
   Serial.print("# 펄스폭 범위 ");
   Serial.print(SERVO_MIN_US);
   Serial.print("-");
