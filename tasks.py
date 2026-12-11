@@ -594,6 +594,15 @@ def task_shiptest():
     run([sys.executable, "-m", "unittest", "test_ship"], cwd=ROOT)
 
 
+def task_capture():
+    """벤치 USB 수집기(data/capture_bench.py)의 호스트 검사(#290). 보드 없이 TCP로 직렬 포트를 흉내 낸다.
+
+    pySerial은 uv.lock에 없다. data/README.md의 검사 명령과 같은 버전을 이 명령에서만 받는다.
+    """
+    run([uv(), "run", "--no-project", "--with", "pyserial==3.5", "python", "test_capture_bench.py"],
+        cwd=ROOT / "data")
+
+
 def task_vcruntime():
     """Windows VC++ 런타임 확인(#108)의 단위 검사(test_vcruntime.py).
 
@@ -1188,6 +1197,8 @@ TASKS = {t.name: t for t in [
          inputs=[".claude/skills/**/*", ".agents/skills/**/*", "ship.py"]),
     Task("shiptest", "ship.py 단위 검사 - gh 없이 가짜 응답으로 (#109)", task_shiptest,
          inputs=["ship.py", "test_ship.py"]),
+    Task("capture", "벤치 USB 수집기 호스트 검사 - 보드 없이 TCP로 (#290)", task_capture,
+         inputs=["data/capture_bench.py", "data/test_capture_bench.py"]),
     Task("userpath", "kicad/_tools/*.py에 사용자 홈 폴더 경로가 없는지 확인 (#96)", task_userpath,
          inputs=[*USER_PATH_SCAN, "test_userpath.py"]),
     Task("cad", "CAD 검증 echo와 발주 STL(열린 모서리·경고) 확인, OpenSCAD 없으면 건너뜀 (#61, #59)",
@@ -1209,7 +1220,7 @@ TASKS = {t.name: t for t in [
          task_agentsref, inputs=AGENTS_REF_SCAN),
     Task("check", "CI sim job의 check 단계와 같은 검사 (학습 자료 검사·펌웨어 빌드는 빠짐,"
          " 단계 목록은 graph)", task_check,
-         deps=["skills", "shiptest", "userpath", "kicadver", "cp949", "agentsref", "cad",
+         deps=["skills", "shiptest", "capture", "userpath", "kicadver", "cp949", "agentsref", "cad",
                "vcruntime", "compile", "ledger", "sanity", "gate", "yaw", "smoke", "conncheck",
                "trainargs", "stage2"]),
     Task("trainargs", "train 작업의 인자를 ppo_ablation.py가 받는지 확인 (학습 안 함, #351)", task_trainargs,

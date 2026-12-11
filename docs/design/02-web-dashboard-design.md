@@ -137,6 +137,7 @@ COSMOS PRJ-01. **이 문서가 "소프트웨어팀 웹 산출물"의 단일 진�
 | `rpm` | rpm | 로터 RPM (있으면, 자이로 정차 보정용) | 양방향 DShot 텔레메트리 |
 
 - **추가 컬럼(2026-10-15, #23):** `source`(`SIM`/실물 구분), `qw,qx,qy,qz`(쿼터니언, §5.2), `reward`(시뮬레이션만). 시뮬레이션은 `sim/sim_stage1/export_episode.py`가 이 형식으로 저장하고, 웹 뷰어(`web/src/csv.js`)는 헤더 이름으로 읽는다.
+- **벤치 USB 수집 CSV(2026-12-11, #290):** `data/capture_bench.py convert`가 만든다. `source`는 `REAL`(실물 보드), `FIXTURE`(보드 없는 호스트 시험), `DRY_RUN`(통합 펌웨어가 출력을 연결하지 않은 행, #288)이다. `imu` 프로파일의 `t_ms`는 Teensy `millis()`가 아니라 호스트가 줄을 받은 시각(연결 시작 기준)이다. IMU 벤치 스케치가 `millis()`를 내보내지 않기 때문이다. `mode`는 `MANUAL`이다. `servo`, `rc`, `phase1` 프로파일의 CSV는 자세가 없는 채널 CSV이고 이 표의 형식이 아니다. 웹 자세 뷰어에 넣지 않는다.
 - **파일명 규칙은 이미 확정돼 있다** (`01-avionics-integration-final.md` §3.5): `data/YYYYMMDD-TCx-런번호.csv`.
   웹 앱은 이 이름 패턴으로 시험(TC)·날짜·런을 자동 인식하면 편함(예: 파일 목록에서 TC별로 그룹핑).
 - **지금 펌웨어 코드(`firmware/cosmos/imu_test/`, `throttle_serial/`)는 이 스키마로 안 찍고 있다** —
