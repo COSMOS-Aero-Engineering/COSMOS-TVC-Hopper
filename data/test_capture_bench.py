@@ -68,6 +68,63 @@ class BenchCapture(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 convert(raw, out)
 
+    def test_unplug_keeps_partial_line(self):
+        # Synthetic bytes: the peer sends half a line and closes at once, like an unplug mid-line.
+        with tempfile.TemporaryDirectory() as tmp, socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(8)
+            raw = Path(tmp) / "capture.jsonl"
+
+            def peer():
+                with listener.accept()[0] as client:
+                    client.sendall(b"Roll: 1\tPitch: 2\tYaw: 3\nRoll:")
+            worker = threading.Thread(target=peer, daemon=True)
+            worker.start()
+            args = argparse.Namespace(port=f"socket://127.0.0.1:{listener.getsockname()[1]}",
+                profile="imu", source="FIXTURE", firmware="host-test", seconds=8, retries=0, output=raw)
+            import serial
+            with self.assertRaises(serial.SerialException):
+                capture(args)
+            worker.join(1)
+            log = [json.loads(line) for line in raw.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(b"".join(base64.b64decode(e["b64"]) for e in log if e["kind"] == "rx"),
+                             b"Roll: 1\tPitch: 2\tYaw: 3\nRoll:")
+            report = convert(raw, Path(tmp) / "export")
+            self.assertEqual([report[k] for k in ("rows", "partial_lines")], [1, 1])
+
+    def test_port_never_opened_is_an_error(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            closed_port = probe.getsockname()[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            args = argparse.Namespace(port=f"socket://127.0.0.1:{closed_port}", profile="imu",
+                source="FIXTURE", firmware="host-test", seconds=0.01, retries=2,
+                output=Path(tmp) / "capture.jsonl")
+            with self.assertRaises(OSError):
+                capture(args)
+
+    def test_integrated_restart_starts_new_csv(self):
+        # Synthetic integrated rows: the board prints a new header and t_ms restarts at 0
+        # on the same USB connection.
+        header = ("t_ms,source,mode,phi,theta,psi,qw,qx,qy,qz,wx,wy,wz,servo1,servo2,servo3,"
+                  "servo4,throttle,batt_v,rpm,reward,fsm,reason,dry_run\n")
+        def data(t):
+            return f"{t},DRY_RUN,PID,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,,,,DISARMED,OK,1\n"
+        stream = header + data(100) + data(120) + header + data(0)
+        events = [dict(kind="meta", host_ms=0, version=1, utc="", profile="integrated",
+                       source="REAL", firmware="synthetic"), dict(kind="open", host_ms=1, segment=1),
+                  dict(kind="rx", host_ms=2, b64=base64.b64encode(stream.encode()).decode()),
+                  dict(kind="stop", host_ms=3, reason="duration")]
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "capture.jsonl"
+            raw.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+            out = Path(tmp) / "export"
+            report = convert(raw, out)
+            self.assertEqual([report[k] for k in ("rows", "segments")], [3, 2])
+            with (out / "002-integrated.csv").open() as f:
+                self.assertEqual([r["t_ms"] for r in csv.DictReader(f)], ["0"])
+
     def test_no_fabricated_attitude(self):
         self.assertEqual(decode_sample("servo","D,20,1,0",2,"REAL"), [2,"REAL",20,1,0])
         self.assertEqual(decode_sample("phase1","D,101,2.5,1500",5,"REAL"), [5,"REAL",101,2.5,1500])

@@ -99,15 +99,21 @@ def capture(args):
 
         event("meta", version=1, utc=datetime.now(timezone.utc).isoformat(),
               profile=args.profile, source=args.source, firmware=args.firmware)
+        opened = False
         try:
             for attempt in range(args.retries + 1):
                 if time.monotonic() >= deadline:
                     break
                 try:
                     with serial.serial_for_url(args.port, baudrate=115200, timeout=0.25) as port:
+                        opened = True
                         event("open", segment=attempt + 1)
                         while time.monotonic() < deadline:
-                            chunk = port.read_until(b"\n", size=4096)
+                            # Read only the bytes that are already waiting (or wait for one byte).
+                            # read_until() keeps a partial line inside pySerial, and an unplug
+                            # then discards it before it reaches the log.
+                            waiting = port.in_waiting
+                            chunk = port.read(min(waiting, 4096) if waiting else 1)
                             if chunk:
                                 event("rx", b64=base64.b64encode(chunk).decode("ascii"))
                     break
@@ -120,6 +126,16 @@ def capture(args):
             event("stop", reason="operator")
         else:
             event("stop", reason="duration")
+            if not opened:
+                raise OSError(f"could not open {args.port} before the time limit")
+
+
+def start_segment(folder, profile, report):
+    report["segments"] += 1
+    handle = (folder / f"{report['segments']:03}-{profile}.csv").open("x", encoding="utf-8", newline="")
+    writer = csv.writer(handle)
+    writer.writerow(FIELDS[profile].split())
+    return handle, writer
 
 
 def convert(raw, folder):
@@ -154,39 +170,44 @@ def convert(raw, folder):
                     if kind == "open":
                         if not profile:
                             raise ValueError("missing capture header")
-                        report["segments"] += 1
-                        name = f"{report['segments']:03}-{profile}.csv"
-                        handle = (folder / name).open("x", encoding="utf-8", newline="")
-                        writer = csv.writer(handle)
-                        writer.writerow(FIELDS[profile].split())
+                        handle, writer = start_segment(folder, profile, report)
+                        segment_rows = 0
                         epoch = float(event["host_ms"])
                 elif kind == "rx":
                     if writer is None:
                         raise ValueError("data outside connection")
                     chunk = base64.b64decode(event["b64"], validate=True)
-                    # capture reads at most one newline, always as the last byte.
-                    if b"\n" in chunk[:-1]:
-                        raise ValueError("invalid capture chunk")
-                    if not dropping:
-                        pending.extend(chunk)
-                        if len(pending) > 16384:
-                            pending.clear()
-                            dropping = True
-                            report["bad_lines"] += 1
-                    if not chunk.endswith(b"\n"):
-                        continue
-                    if not dropping:
-                        try:
-                            row = decode_sample(profile, pending.decode("utf-8").strip(),
-                                                round(float(event["host_ms"])-epoch, 3), source)
-                        except (ValueError, OverflowError, csv.Error):
-                            report["bad_lines"] += 1
-                        else:
-                            if row is not None:
-                                writer.writerow(row)
-                                report["rows"] += 1
-                    pending.clear()
-                    dropping = False
+                    # A chunk can hold several lines. Each line gets the receive time of its chunk.
+                    for part in re.findall(rb"[^\n]*\n|[^\n]+", chunk):
+                        if not dropping:
+                            pending.extend(part)
+                            if len(pending) > 16384:
+                                pending.clear()
+                                dropping = True
+                                report["bad_lines"] += 1
+                        if not part.endswith(b"\n"):
+                            continue
+                        if not dropping:
+                            try:
+                                text = pending.decode("utf-8").strip()
+                                if (profile == "integrated" and segment_rows
+                                        and text == ",".join(FIELDS[profile].split())):
+                                    # The board restarted without a new USB connection: new session.
+                                    handle.close()
+                                    handle, writer = start_segment(folder, profile, report)
+                                    segment_rows = 0
+                                    epoch = float(event["host_ms"])
+                                row = decode_sample(profile, text,
+                                                    round(float(event["host_ms"])-epoch, 3), source)
+                            except (ValueError, OverflowError, csv.Error):
+                                report["bad_lines"] += 1
+                            else:
+                                if row is not None:
+                                    writer.writerow(row)
+                                    report["rows"] += 1
+                                    segment_rows += 1
+                        pending.clear()
+                        dropping = False
                 else:
                     raise ValueError(f"unknown event {kind}")
         if pending or dropping:
