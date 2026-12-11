@@ -126,6 +126,24 @@ class LandingTest(unittest.TestCase):
         np.testing.assert_array_equal(trace(21), trace(21))
         self.assertFalse(np.array_equal(trace(21), trace(22)))
 
+    def test_start_options(self):
+        # #438: default height and tilt draw the same numbers as reset without options.
+        env = LandingEnv()
+        for seed in (1000, 1050):
+            plain, _ = env.reset(seed=seed)
+            same, _ = env.reset(seed=seed, options={"height": (0.45, 0.65), "tilt": 0.055})
+            np.testing.assert_array_equal(plain, same)
+        for seed in range(1000, 1020):
+            env.reset(seed=seed, options={"height": (0.65, 1.0), "tilt": 0.11})
+            height = env.data.qpos[2] - env.airframe.rest_height
+            self.assertTrue(0.65 <= height <= 1.0)
+            angles = np.zeros(3)
+            mujoco.mju_quat2Vel(angles, env.data.qpos[3:7], 1.)
+            self.assertLess(np.abs(angles).max(), 0.11 * np.sqrt(3) + 1e-9)
+        for bad in ({"height": 0.5}, {"height": (0.1, 0.2, 0.3)}, {"height": (0.6, 0.5)}, {"tilt": -0.1}):
+            with self.assertRaises(ValueError):
+                env.reset(seed=1000, options=bad)
+
     def test_gravity_and_tilted_thrust(self):
         env = LandingEnv()
         env.reset(seed=1)
@@ -397,6 +415,24 @@ class PpoBudgetTest(unittest.TestCase):
         o, _ = ground.reset(seed=0, options={"start": "ground"})
         self.assertAlmostEqual(o[2], ground.unwrapped.airframe.rest_height, places=6)
 
+    def test_cutoff_forces_throttle_off_on_the_pad(self):
+        from .ppo_budget import make_env, make_eval_env
+        for env in (make_env("env", ("cutoff",)), make_eval_env(("cutoff",))):
+            env.reset(seed=0, options={"start": "ground"})
+            seen = []
+            inner = env.env.step
+            env.env.step = lambda a: (seen.append(np.array(a)), inner(a))[1]
+            env.step(np.ones(5, dtype=np.float32))
+            self.assertEqual(seen[-1][4], -1.)
+            self.assertTrue(np.all(seen[-1][:4] == 1.))
+        air = make_env("env", ("cutoff",))
+        air.reset(seed=0)
+        seen = []
+        inner = air.env.step
+        air.env.step = lambda a: (seen.append(np.array(a)), inner(a))[1]
+        air.step(np.full(5, 0.5, dtype=np.float32))
+        self.assertEqual(seen[-1][4], 0.5)
+
     def test_interface_methods_round_trip(self):
         import subprocess
         import sys
@@ -414,6 +450,42 @@ class PpoBudgetTest(unittest.TestCase):
             self.assertEqual(policy.methods, ("residual", "timeobs"))
             row = evaluate_policy(policy, [1000])
             self.assertEqual(row["episodes"], 1)
+            self.assertEqual(meta["residual_scale"], 0.3)
+            self.assertEqual(policy.residual_scale, 0.3)
+            # A non-default scale is in the file name and the .json, and load_ppo restores it (#438).
+            cmd[cmd.index("--out"):cmd.index("--out")] = ["--residual-scale", "0.15"]
+            subprocess.run(cmd, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
+            scaled = load_ppo(Path(tmp) / "ppo-vecnorm-residual-timeobs-shaped-r0.15-s41-128")
+            self.assertEqual(scaled.residual_scale, 0.15)
+            # cutoff is restored from the .json so evaluate applies it (#437).
+            cut = cmd[:cmd.index("--method") + 1] + ["cutoff"] + cmd[cmd.index("--envs"):cmd.index("--residual-scale")] + cmd[cmd.index("--out"):]
+            subprocess.run(cut, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
+            self.assertEqual(load_ppo(Path(tmp) / "ppo-vecnorm-cutoff-s41-128").methods, ("cutoff",))
+
+    def test_impact_penalty_and_residual_scale(self):
+        from .ppo_budget import IMPACT_WEIGHT, make_env, make_eval_env
+        pd = LandingPD(LandingEnv().airframe)
+        # impact subtracts IMPACT_WEIGHT * impact_m_s only on the landed step.
+        penalized, base = make_env("env", ("impact",)), LandingEnv()
+        o, _ = penalized.reset(seed=1000)
+        base.reset(seed=1000)
+        while True:
+            action = pd(o)
+            o, r, terminated, truncated, info = penalized.step(action)
+            _, rb, *_ = base.step(action)
+            if terminated or truncated:
+                break
+            self.assertEqual(r, rb)
+        self.assertEqual(info["outcome"], "landed")
+        self.assertGreater(info["impact_m_s"], 0.)
+        self.assertAlmostEqual(rb - r, IMPACT_WEIGHT * info["impact_m_s"])
+        # The residual scale multiplies the policy action before it is added to PD.
+        half, full = make_eval_env(("residual",), 0.15), make_eval_env(("residual",), 0.3)
+        a, _ = half.reset(seed=1000)
+        full.reset(seed=1000)
+        a1, *_ = half.step(np.ones(5))
+        b1, *_ = full.step(np.full(5, 0.5))
+        np.testing.assert_allclose(a1, b1, rtol=1e-5, atol=1e-6)
 
 
 if __name__ == "__main__":
