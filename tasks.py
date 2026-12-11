@@ -890,6 +890,9 @@ def find_host_cxx():
         path = shutil.which(name)
         if not path:
             continue
+        # PATH에 상대 경로가 있으면 which도 상대 경로를 돌려준다. 검사는 sim/deployment에서 돌므로
+        # 절대 경로로 바꾼다(#408 교차 리뷰).
+        path = os.path.abspath(path)
         if Path(path).stem.lower() == "cl":
             return path
         try:
@@ -905,13 +908,16 @@ def host_cxx_fingerprint():
     """parity 작업의 캐시 키에 넣는 컴파일러 경로와 `--version` 출력. 없으면 "no-cxx"다.
 
     cad의 openscad_fingerprint와 같은 이유다. 같은 경로의 컴파일러를 업데이트해도 다시 돈다(#408 교차 리뷰).
-    cl은 `--version`을 받지 않아서 경로만 쓴다.
+    cl은 `--version`을 받지 않아서 경로와 실행 파일의 내용 해시를 쓴다.
     """
     cxx = find_host_cxx()
     if not cxx:
         return "no-cxx"
     if Path(cxx).stem.lower() == "cl":
-        return cxx
+        try:
+            return f"{cxx}\n{_digest(Path(cxx))}"
+        except OSError:
+            return cxx
     try:
         r = subprocess.run([cxx, "--version"], capture_output=True, text=True, errors="replace", timeout=60)
     except (OSError, subprocess.TimeoutExpired):
@@ -1310,7 +1316,7 @@ TASKS = {t.name: t for t in [
          " policy_bench 헤더도 만든다 (#408)", task_parity,
          inputs=["sim/deployment/*.py", "sim/deployment/*.cpp", "sim/deployment/*.hpp",
                  "sim/sim_stage1/*.py", "sim/sim_stage1/*.yaml", "sim/sim_stage1/*.json",
-                 "sim/sim_stage1/*.zip", "firmware/cosmos/policy_bench/src/main.cpp",
+                 "sim/sim_stage1/*.zip", "sim/sim_stage1/*.pkl", "firmware/cosmos/policy_bench/src/main.cpp",
                  "test_hostcxx.py", *DEPS_IN],
          outputs=["firmware/cosmos/policy_bench/include/actor_data.h"],
          uses_env=True, needs_torch=True, tool=host_cxx_fingerprint,

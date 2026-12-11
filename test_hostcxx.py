@@ -18,6 +18,11 @@ from unittest import mock
 import tasks
 
 
+# find_host_cxx는 절대 경로를 돌려준다. Windows에서도 맞게 가짜 경로를 절대 경로로 만든다.
+def at(name):
+    return os.path.join(os.path.abspath(os.sep + "x"), name)
+
+
 def fake_which(found):
     return lambda name: found.get(name)
 
@@ -29,35 +34,46 @@ class FindHostCxx(unittest.TestCase):
 
     def test_uses_first_name_that_runs(self):
         ok = subprocess.CompletedProcess([], 0)
-        with mock.patch.object(tasks.shutil, "which", fake_which({"g++": "/x/g++", "clang++": "/x/clang++"})), \
+        with mock.patch.object(tasks.shutil, "which", fake_which({"g++": at("g++"), "clang++": at("clang++")})), \
                 mock.patch.object(tasks.subprocess, "run", return_value=ok) as run:
-            self.assertEqual(tasks.find_host_cxx(), "/x/g++")
-        self.assertEqual(run.call_args.args[0], ["/x/g++", "--version"])
+            self.assertEqual(tasks.find_host_cxx(), at("g++"))
+        self.assertEqual(run.call_args.args[0], [at("g++"), "--version"])
+
+    def test_relative_path_entry_becomes_absolute(self):
+        ok = subprocess.CompletedProcess([], 0)
+        with mock.patch.object(tasks.shutil, "which", fake_which({"c++": os.path.join("rel", "c++")})), \
+                mock.patch.object(tasks.subprocess, "run", return_value=ok):
+            found = tasks.find_host_cxx()
+        self.assertTrue(os.path.isabs(found))
+        self.assertEqual(found, os.path.abspath(os.path.join("rel", "c++")))
 
     def test_skips_compiler_whose_version_fails(self):
         def run(cmd, **kwargs):
-            return subprocess.CompletedProcess(cmd, 1 if cmd[0] == "/x/c++" else 0)
-        with mock.patch.object(tasks.shutil, "which", fake_which({"c++": "/x/c++", "g++": "/x/g++"})), \
+            return subprocess.CompletedProcess(cmd, 1 if cmd[0] == at("c++") else 0)
+        with mock.patch.object(tasks.shutil, "which", fake_which({"c++": at("c++"), "g++": at("g++")})), \
                 mock.patch.object(tasks.subprocess, "run", side_effect=run):
-            self.assertEqual(tasks.find_host_cxx(), "/x/g++")
+            self.assertEqual(tasks.find_host_cxx(), at("g++"))
 
     def test_skips_compiler_that_cannot_start(self):
-        with mock.patch.object(tasks.shutil, "which", fake_which({"c++": "/x/c++"})), \
+        with mock.patch.object(tasks.shutil, "which", fake_which({"c++": at("c++")})), \
                 mock.patch.object(tasks.subprocess, "run", side_effect=OSError("bad exe")):
             self.assertIsNone(tasks.find_host_cxx())
 
     def test_cl_is_accepted_without_version_flag(self):
-        with mock.patch.object(tasks.shutil, "which", fake_which({"cl": "/x/cl"})), \
+        with mock.patch.object(tasks.shutil, "which", fake_which({"cl": at("cl")})), \
                 mock.patch.object(tasks.subprocess, "run") as run:
-            self.assertEqual(tasks.find_host_cxx(), "/x/cl")
+            self.assertEqual(tasks.find_host_cxx(), at("cl"))
         run.assert_not_called()
 
     def test_fingerprint_changes_with_compiler(self):
         with mock.patch.object(tasks, "find_host_cxx", return_value=None):
             self.assertEqual(tasks.host_cxx_fingerprint(), "no-cxx")
         with mock.patch.object(tasks, "find_host_cxx", return_value="/x/cl"), \
+                mock.patch.object(tasks, "_digest", side_effect=["aaa", "bbb"]), \
                 mock.patch.object(tasks.subprocess, "run") as run:
-            self.assertEqual(tasks.host_cxx_fingerprint(), "/x/cl")
+            # cl은 --version이 없어서 실행 파일 해시로 업데이트를 알아챈다.
+            self.assertEqual(tasks.host_cxx_fingerprint(), "/x/cl\naaa")
+            self.assertEqual(tasks.host_cxx_fingerprint(), "/x/cl\nbbb")
         run.assert_not_called()
 
     def test_fingerprint_changes_with_version_at_same_path(self):
@@ -185,6 +201,9 @@ class ParityEnv(unittest.TestCase):
 class ParityWiring(unittest.TestCase):
     def test_check_depends_on_parity(self):
         self.assertIn("parity", tasks.TASKS["check"].deps)
+
+    def test_parity_cache_sees_normalization_stats(self):
+        self.assertIn("sim/sim_stage1/*.pkl", tasks.TASKS["parity"].inputs)
 
     def test_parity_makes_the_bench_header(self):
         header = tasks.PARITY_HEADER.relative_to(tasks.ROOT).as_posix()
