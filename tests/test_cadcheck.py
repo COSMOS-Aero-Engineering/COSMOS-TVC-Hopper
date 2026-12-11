@@ -1,6 +1,6 @@
 """tasks.py의 cad 검사(#61) 단위 검사. 검사기가 걸러야 할 출력을 실제로 거르는지 본다.
 
-    python -m unittest test_cadcheck    `python tasks.py cad`와 `python tasks.py check`가 같이 돌린다
+    python -m unittest tests.test_cadcheck    `python tasks.py cad`와 `python tasks.py check`가 같이 돌린다
 
 검사기가 고장 나면 아무것도 못 찾고 조용히 통과한다. 그래서 실패해야 하는 예를 여기에 둔다.
 - 출력 판정(scan_cad_output)은 OpenSCAD 없이 돈다.

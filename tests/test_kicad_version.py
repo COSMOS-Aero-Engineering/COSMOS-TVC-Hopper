@@ -1,6 +1,6 @@
 """생성 회로도의 KiCad 형식 번호와 저장 형식 검사(#139, #140).
 
-    python -m unittest test_kicad_version    `python tasks.py check`가 같이 돌린다(작업 이름 kicadver)
+    python -m unittest tests.test_kicad_version    `python tasks.py check`가 같이 돌린다(작업 이름 kicadver)
 
 생성기는 설치된 KiCad 심볼 라이브러리에서 심볼 정의를 복사한다. 그래서 파일 머리의 형식 번호가
 복사한 라이브러리의 KiCad 버전과 같아야 한다. 예전에는 KiCad 9 번호(20250114)를 적고 KiCad 10
