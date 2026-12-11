@@ -85,7 +85,8 @@ python tasks.py sanity     # 환경이 살아 있는지 확인
 
 ```bash
 uv run ruff check              # 파이썬 오류 규칙 검사 (설정: 루트 pyproject.toml의 [tool.ruff])
-cd web && npx biome lint       # web/ 오류 규칙 검사 (설정: web/biome.jsonc, 먼저 npm ci)
+cd web
+npx biome lint                 # web/ 오류 규칙 검사 (설정: web/biome.jsonc, 먼저 npm ci)
 ```
 
 환경을 다 갖췄으면 `hopper_aviary.py`를 열어보고, AI에게 이렇게 물어본다 — 그냥 읽고 넘어가지 말고 답을 **자기 말로 3문장**으로 줄여 팀 채팅방에 올릴 것. 서로 다르게 요약된 지점이 팀이 헷갈리는 지점이다.

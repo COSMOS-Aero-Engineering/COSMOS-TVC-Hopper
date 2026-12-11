@@ -1141,8 +1141,9 @@ def task_agentsref():
 
 WEB = ROOT / "web"
 # lint 작업의 입력. Ruff 설정(pyproject.toml)과 버전(uv.lock), Biome 설정과 버전(package-lock.json)을 함께 넣는다.
-LINT_IN = ["**/*.py", "pyproject.toml", "uv.lock", "web/biome.jsonc", "web/package.json",
-           "web/package-lock.json", "web/*.html", "web/src/**/*", "web/tools/*", "web/examples/*"]
+# web/은 폴더 전체를 넣는다. Biome이 검사하는 파일(vite.config.js 등)이 입력에서 빠지면 그 파일만 고쳤을 때
+# 캐시가 맞아서 Biome이 돌지 않는다. node_modules는 SKIP_DIRS가 뺀다.
+LINT_IN = ["**/*.py", "pyproject.toml", "uv.lock", "web/**/*"]
 
 
 def task_lint():
