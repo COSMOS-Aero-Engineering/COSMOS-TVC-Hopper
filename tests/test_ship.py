@@ -1,6 +1,6 @@
 """ship.py 단위 검사(#109). gh와 git을 부르지 않는다. 가짜 응답으로 경우를 하나씩 확인한다.
 
-    python -m unittest test_ship        `python tasks.py check`가 같이 돌린다(작업 이름 shiptest)
+    python -m unittest tests.test_ship        `python tasks.py check`가 같이 돌린다(작업 이름 shiptest)
 
 표준 라이브러리만 쓴다. ship.py와 같은 이유로 부원 PC(Windows)에서도 그대로 돈다.
 """
