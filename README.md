@@ -148,7 +148,7 @@ PR #10에서 10 N 정적추력을 기준으로 역산한 **잠정값 `1.1e-6`**�
 4. **로컬 검사와 CI가 모두 통과해야 승인 대상이다.** PR 전에 `python tasks.py check`를 실행하고,
    웹 변경은 `web/`에서 `npm ci`, `npm run check`, `npm run build`도 실행한다. GitHub의 sim 검사,
    `web — 축 검사 + Vite 빌드`, `firmware — 전체` 검사가 초록불인지 확인한다. `firmware — 전체`는
-   PlatformIO 펌웨어 빌드 3개(`imu_test`, `imu_test_i2c`, `throttle_serial`)가 모두 성공해야 초록불이 된다.
+   PlatformIO 펌웨어 빌드 5개(`imu_test`, `imu_test_i2c`, `throttle_serial`, `servo_bench`, `rc_bench`)가 모두 성공해야 초록불이 된다.
    펌웨어 빌드 목록의 정본은 `.github/workflows/ci.yml`의 `matrix.project`다.
 5. **리뷰와 머지 권한은 김민찬·김준원 두 사람에게만 있다.** 두 사람은 CI가 초록불인 것을 확인하고
    변경사항을 직접 검토한 뒤 본인이 올린 PR도 스스로 머지할 수 있다. 그 외 부원은 두 사람 중 한 명의
@@ -242,7 +242,7 @@ gh pr create --base main --reviewer junwonkim07
 | `data/` | 실험 로그 (CSV) |
 | `tasks.py` | 작업 실행기 — 작업 순서와 입력 해시 캐시. 인자 없이 실행하면 목록 |
 | `pyproject.toml` · `uv.lock` | 파이썬 워크스페이스 경계와 의존성 고정본 (`sim/pyproject.toml`이 sim 의존성 정본) |
-| `.github/workflows/` | CI — PR마다 sim 검사 + PlatformIO 펌웨어 3종 빌드 |
+| `.github/workflows/` | CI — PR마다 sim 검사 + PlatformIO 펌웨어 5종 빌드 |
 
 ## 라이선스 / 출처
 
@@ -256,4 +256,6 @@ gh pr create --base main --reviewer junwonkim07
 자식 프로세스에서만 적용하며 개인 `OPENCODE_DB` 재정의도 넘기지 않는다. 이 폴더는 Git에서 제외된다.
 데이터 폴더가 분리되므로 개인 OpenCode에 저장한 인증을 복사하지 않으며, 대체 리뷰는 무료 모델을 쓴다.
 개인 설정·플러그인·캐시·상태 폴더는 이번 변경의 격리 대상이 아니다.
+opencode 2.x가 설치돼 있으면 `models`와 `run`에 `--standalone`을 붙인다(#341). 2.x는 백그라운드 서비스를
+`XDG_STATE_HOME`에서 찾는다. 이 인자가 없으면 리뷰가 개인 서비스와 개인 DB를 쓴다.
 리뷰 DB는 `tasks.py clean`이 지우는 작업 캐시와 분리해 보존한다.
