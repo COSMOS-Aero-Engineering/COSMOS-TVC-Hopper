@@ -533,9 +533,11 @@ def task_stage2():
 
 def task_sanity():
     """환경을 20스텝 돌려 보고, reset(options=...)의 단위 검사(test_reset_options.py, #276)와
-    PPO 행동 구조·종료 비용의 단위 검사(test_policy_io.py, #230), PID 기준 제어기의 단위 검사(test_pid.py, #349)를 돌린다."""
+    PPO 행동 구조·종료 비용의 단위 검사(test_policy_io.py, #230), PID 기준 제어기의 단위 검사(test_pid.py, #349),
+    실측 IMU 로그 계산기의 단위 검사(test_imu_log_metrics.py, #307)를 돌린다."""
     uv_run(["python", "sanity_check.py"], cwd=STAGE1)
-    uv_run(["python", "-m", "unittest", "-q", "test_reset_options", "test_policy_io", "test_pid"], cwd=STAGE1)
+    uv_run(["python", "-m", "unittest", "-q", "test_reset_options", "test_policy_io", "test_pid",
+            "test_imu_log_metrics"], cwd=STAGE1)
 
 
 def task_gate():
@@ -842,6 +844,46 @@ def task_cad():
         if not report.is_file() or archive_hash not in report.read_text(encoding="utf-8").lower():
             die(f"R2 보고서에 현재 ZIP SHA256 {archive_hash}이 없다.")
     print("발주 STL·31개 패키지 검사 통과")
+
+
+BNO080_DIR = ROOT / "firmware" / "cosmos" / "imu_test"
+BNO080_TEST = BNO080_DIR / "host_test" / "test_begin_spi.cpp"
+
+
+def find_cxx():
+    """호스트 C++ 컴파일러 경로. 없으면 None. Windows의 MSVC(cl)는 명령 형식이 달라서 찾지 않는다."""
+    for name in ("c++", "g++", "clang++"):
+        exe = shutil.which(name)
+        if exe:
+            return exe
+    return None
+
+
+def cxx_fingerprint():
+    exe = find_cxx()
+    if not exe:
+        return "none"
+    r = subprocess.run([exe, "--version"], capture_output=True, text=True, errors="replace")
+    return exe + " " + (r.stdout.splitlines() or [""])[0]
+
+
+def task_bno080():
+    """imu_test의 BNO080::beginSPI()가 제품 ID 응답일 때만 true인지 PC에서 검사한다(#297).
+
+    Teensy와 IMU 없이 BNO080.cpp를 가짜 Arduino·SPI(host_test/)와 함께 컴파일해서 돌린다.
+    C++ 컴파일러가 없는 PC에서는 건너뛴다. CI(환경변수 CI가 있음)에서는 건너뛰지 않고 실패한다.
+    """
+    exe = find_cxx()
+    if not exe:
+        if os.environ.get("CI"):
+            die("CI에서 C++ 컴파일러(c++, g++, clang++)를 찾지 못했다.")
+        print("[건너뜀] bno080 - C++ 컴파일러(c++, g++, clang++)를 찾지 못했다. CI는 이 검사를 돌린다.")
+        return SKIPPED
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / ("bno080_test.exe" if os.name == "nt" else "bno080_test")
+        run([exe, "-std=c++17", "-DARDUINO=100", "-I", str(BNO080_DIR / "host_test"),
+             str(BNO080_TEST), str(BNO080_DIR / "src" / "BNO080.cpp"), "-o", str(out)], cwd=ROOT)
+        run([str(out)], cwd=ROOT)
 
 
 # 한국어 Windows에서 출력을 파일이나 파이프로 돌리면 파이썬은 cp949로 쓴다. 출력 문자열에
@@ -1219,6 +1261,9 @@ TASKS = {t.name: t for t in [
          task_cad, inputs=["cad/hopper_params.scad", "cad/tools/*.py", "cad/print-orders/20261021-R2/*.zip",
                            "cad/reports/2026-10-21/*", "tests/test_cadcheck.py", "tests/test_interference.py"],
          tool=openscad_fingerprint),
+    Task("bno080", "imu_test BNO080 beginSPI가 제품 ID 응답일 때만 성공하는지 PC에서 검사, C++ 컴파일러 없으면 건너뜀 (#297)",
+         task_bno080, inputs=["firmware/cosmos/imu_test/src/BNO080.*", "firmware/cosmos/imu_test/host_test/*"],
+         tool=cxx_fingerprint),
     Task("cp949", "print·raise 등 출력 문자열에 cp949에 없는 글자가 없는지 확인 (#171)."
          f" 범위: {', '.join(CP949_SCAN)}", task_cp949,
          inputs=[*CP949_SCAN, "tests/test_cp949.py",
@@ -1229,7 +1274,9 @@ TASKS = {t.name: t for t in [
          " 확인 (#139, #140, #196, #197)", task_kicadver,
          inputs=["kicad/_tools/*.py", "kicad/cosmos-avionics/*.kicad_sch",
                  "kicad/cosmos-avionics/*.kicad_pro", "kicad/cosmos-avionics/*.kicad_pcb",
-                 "tests/test_kicad_version.py", "tests/test_netlist.py", "kicad/reports/2026-10-19/netlist.xml"]),
+                 "tests/test_kicad_version.py", "tests/test_netlist.py",
+                 "kicad/reports/2026-10-19/netlist.xml",
+                 "kicad/reports/2026-10-19/erc.json"]),
     Task("agentsref", "다른 문서가 쓴 AGENTS.md 절 이름이 AGENTS.md 제목에 있는지 확인 (#183)",
          task_agentsref, inputs=AGENTS_REF_SCAN),
     Task("lint", "Ruff(파이썬)와 Biome(web/)의 오류 규칙 검사, 포맷 검사 안 함."
@@ -1237,7 +1284,7 @@ TASKS = {t.name: t for t in [
          inputs=LINT_IN, uses_env=True),
     Task("check", "CI sim job의 check 단계와 같은 검사 (학습 자료 검사·펌웨어 빌드는 빠짐,"
          " 단계 목록은 graph)", task_check,
-         deps=["skills", "shiptest", "userpath", "kicadver", "cp949", "agentsref", "lint", "cad",
+         deps=["skills", "shiptest", "userpath", "kicadver", "cp949", "agentsref", "lint", "cad", "bno080",
                "vcruntime", "compile", "ledger", "sanity", "gate", "yaw", "smoke", "conncheck",
                "trainargs", "stage2"]),
     Task("trainargs", "train 작업의 인자를 ppo_ablation.py가 받는지 확인 (학습 안 함, #351)", task_trainargs,

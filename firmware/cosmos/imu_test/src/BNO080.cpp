@@ -140,7 +140,13 @@ boolean BNO080::beginSPI(uint32_t spiPortSpeed, SPIClass &spiPort)
 	waitForSPI();
 	if (receivePacket() == true)
 	{
-		if (shtpData[0] == SHTP_REPORT_PRODUCT_ID_RESPONSE)
+		//COSMOS #297: accept only a Product ID Response (report 0xF8) on the control channel
+		//that holds the 14 bytes read below (shtpData[0..13]). A first byte of 0xF8 alone can be
+		//data from another report.
+		uint16_t dataLength = ((((uint16_t)shtpHeader[1]) << 8) | ((uint16_t)shtpHeader[0])) & 0x7FFF;
+		dataLength = (dataLength >= 4) ? (uint16_t)(dataLength - 4) : 0;
+		if (shtpHeader[2] == CHANNEL_CONTROL && dataLength >= 14 && shtpData[0] == SHTP_REPORT_PRODUCT_ID_RESPONSE)
+		{
 			if (_printDebug == true)
 			{
 				_debugPort->print(F("SW Version Major: 0x"));
@@ -158,6 +164,7 @@ boolean BNO080::beginSPI(uint32_t spiPortSpeed, SPIClass &spiPort)
 				_debugPort->println(SW_Version_Patch, HEX);
 			}
 			return (true);
+		}
 	}
 
 	return (false); //Something went wrong
