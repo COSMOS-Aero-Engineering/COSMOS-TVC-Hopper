@@ -14,6 +14,8 @@ CI는 그 밖에 학습 자료 목록·내부 링크 검사와 펌웨어 Platfor
 이 둘은 check에 없다. 로컬에서 check를 통과해도 이 둘은 따로 확인한다(명령은 ci.yml).
 check가 돌리는 단계는 `python tasks.py graph`의 check 줄을 본다.
 check의 cad 작업은 OpenSCAD가 필요하다. 없는 PC에서는 건너뛰고, CI는 OpenSCAD를 설치해서 돌린다(#61).
+check의 parity 작업은 호스트 C++ 컴파일러가 필요하다. 없는 PC에서는 건너뛰고, CI(Linux)는 g++로 돌린다(#408).
+parity는 policy_bench 빌드에 필요한 firmware/cosmos/policy_bench/include/actor_data.h도 만든다.
 
 왜 Makefile이 아니라 이 파일인가: 팀 개발 환경이 Windows 위주인데 Windows엔 `make`가 기본으로
 없다. 반면 파이썬은 소프트웨어팀이 어차피 설치해야 한다. 표준 라이브러리만 쓰므로 추가 설치도
@@ -412,12 +414,28 @@ def resolve_key(name, memo, stack=()):
 CACHE_KEEP = 16
 
 
+def output_digests(name):
+    """작업 결과물의 내용 해시. 없는 결과물은 None이다."""
+    return {out: _digest(ROOT / out) if (ROOT / out).is_file() else None for out in TASKS[name].outputs}
+
+
 def cache_hit(name, key):
-    if not (CACHE_DIR / name / key).exists():
+    record = CACHE_DIR / name / key
+    if not record.exists():
         return False
+    task = TASKS[name]
     # 결과물을 만드는 작업은 그 결과물이 실제로 있어야 "이미 했다"고 말할 수 있다.
     # (예: deck의 pptx를 지운 뒤 다시 돌리면 입력은 그대로라 캐시가 맞지만, 파일은 없다.)
-    return all((ROOT / out).exists() for out in TASKS[name].outputs)
+    if not task.check_outputs:
+        return all((ROOT / out).exists() for out in task.outputs)
+    # check_outputs 작업은 통과한 뒤 다른 명령이 결과물을 덮어썼으면 다시 만든다. 예: check_parity.py를
+    # --episodes 2로 따로 돌리면 policy_bench의 actor_data.h가 바뀐다(#408 교차 리뷰).
+    try:
+        saved = json.loads(record.read_text(encoding="utf-8")).get("outputs")
+    except (OSError, ValueError):
+        return False
+    current = output_digests(name)
+    return None not in current.values() and saved == current
 
 
 def cache_write(name, key):
@@ -429,7 +447,8 @@ def cache_write(name, key):
     if not gitignore.exists():
         gitignore.write_text("*\n", encoding="utf-8")
     (slot / key).write_text(
-        json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False),
+        json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "outputs": output_digests(name)},
+                   ensure_ascii=False),
         encoding="utf-8",
     )
     stale = sorted(slot.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)[CACHE_KEEP:]
@@ -450,7 +469,8 @@ SKIPPED_TASKS = []
 
 class Task:
     def __init__(self, name, doc, run=None, deps=(), inputs=(), outputs=(),
-                 cacheable=True, uses_env=False, tool=None, needs_torch=False):
+                 cacheable=True, uses_env=False, tool=None, needs_torch=False, requires=None,
+                 check_outputs=False):
         self.name = name
         self.doc = doc
         self.run = run or (lambda: None)
@@ -461,6 +481,12 @@ class Task:
         self.uses_env = uses_env          # .venv 상태를 캐시 키에 포함할지
         self.tool = tool                  # 외부 도구의 경로·버전 문자열을 돌려주는 함수. 캐시 키에 넣는다
         self.needs_torch = needs_torch    # torch를 불러오는지. Windows에서 VC++ 런타임을 먼저 확인한다(#108)
+        # 외부 도구가 있는지 돌려주는 함수. False면 이 작업은 건너뛰므로 ensure_env가 이 작업 때문에
+        # .venv와 VC++ 런타임을 준비하지 않는다(#408).
+        self.requires = requires
+        # True면 결과물이 통과 때와 내용까지 같아야 캐시 히트다. 다른 명령이 덮어쓴 결과물을 다시 만든다.
+        # 기본은 False다. deck처럼 손으로 고친 결과물을 덮어쓰지 않게 한다(#408 교차 리뷰).
+        self.check_outputs = check_outputs
 
 
 def task_setup():
@@ -853,6 +879,102 @@ def task_cad():
         if not report.is_file() or archive_hash not in report.read_text(encoding="utf-8").lower():
             die(f"R2 보고서에 현재 ZIP SHA256 {archive_hash}이 없다.")
     print("발주 STL·31개 패키지 검사 통과")
+
+
+# C++ 비교 검사(parity, #408). sim/deployment/check_parity.py가 컴파일러를 찾는 이름과 같게 둔다.
+# 그 스크립트는 SB3 같은 무거운 import 뒤에 컴파일러를 찾는다. 여기서는 그 전에 있는지만 본다.
+HOST_CXX_NAMES = ("c++", "g++", "clang++", "cl")
+DEPLOY = SIM / "deployment"
+# test_normalization.py가 이 환경 변수의 컴파일러를 쓴다. 비어 있으면 PATH에서 찾는다.
+PARITY_CXX_ENV = "COSMOS_PARITY_CXX"
+PARITY_HEADER = ROOT / "firmware" / "cosmos" / "policy_bench" / "include" / "actor_data.h"
+CXX_HOW = (
+    "Windows: Visual Studio Build Tools의 'x64 Native Tools Command Prompt'에서 실행한다(cl이 PATH에 잡힌다).\n"
+    "           Ubuntu:  sudo apt-get install g++\n"
+    "           macOS:   xcode-select --install"
+)
+
+
+def find_host_cxx():
+    """PATH에서 쓸 수 있는 호스트 C++ 컴파일러 경로를 돌려준다. 없으면 None.
+
+    check_parity.py의 compile_host()가 같은 이름 순서로 찾는다. cl은 `--version`을 받지 않아서
+    PATH에 있는지만 본다. 나머지는 `--version`이 성공해야 한다. Windows의 가짜 실행 파일을 거른다.
+    """
+    for name in HOST_CXX_NAMES:
+        path = shutil.which(name)
+        if not path:
+            continue
+        # PATH에 상대 경로가 있으면 which도 상대 경로를 돌려준다. 검사는 sim/deployment에서 돌므로
+        # 절대 경로로 바꾼다(#408 교차 리뷰).
+        path = os.path.abspath(path)
+        if Path(path).stem.lower() == "cl":
+            return path
+        try:
+            r = subprocess.run([path, "--version"], capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0:
+            return path
+    return None
+
+
+def host_cxx_fingerprint():
+    """parity 작업의 캐시 키에 넣는 컴파일러 경로와 `--version` 출력. 없으면 "no-cxx"다.
+
+    cad의 openscad_fingerprint와 같은 이유다. 같은 경로의 컴파일러를 업데이트해도 다시 돈다(#408 교차 리뷰).
+    cl은 `--version`을 받지 않아서 경로와 실행 파일의 내용 해시를 쓴다.
+    """
+    cxx = find_host_cxx()
+    if not cxx:
+        return "no-cxx"
+    if Path(cxx).stem.lower() == "cl":
+        try:
+            return f"{cxx}\n{_digest(Path(cxx))}"
+        except OSError:
+            return cxx
+    try:
+        r = subprocess.run([cxx, "--version"], capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return cxx
+    return f"{cxx}\n{r.stdout.strip()}"
+
+
+def task_parity():
+    """PPO Actor의 C++ 출력이 SB3 predict와 같은지 본다(#408). Teensy 벤치 헤더도 이때 만든다.
+
+    호스트 C++ 컴파일러가 없는 PC에서는 이유와 설치 방법을 출력하고 건너뛴다. 건너뛴 결과는
+    캐시하지 않는다. CI(환경변수 CI가 있음)에서는 건너뛰지 않고 실패한다. CI가 컴파일러를 잃으면
+    이 검사가 조용히 빠지기 때문이다. ubuntu-latest는 g++를 갖고 있다.
+
+    정규화 단위 검사(test_normalization.py)와 seed 0-199 비교(check_parity.py)를 돌린다. 비교는
+    firmware/cosmos/policy_bench/include/actor_data.h를 덮어쓴다. 이 헤더는 git에서 뺀 파일이고,
+    ci.yml의 firmware job이 policy_bench를 빌드하기 전에 이 작업으로 만든다.
+
+    컴파일러 찾기의 단위 검사(tests/test_hostcxx.py)를 먼저 돌린다. 이 검사는 컴파일러가 필요 없다.
+    """
+    run([sys.executable, "-m", "unittest", "-q", "tests.test_hostcxx"], cwd=ROOT)
+    cxx = find_host_cxx()
+    if not cxx:
+        if os.environ.get("CI"):
+            die("CI에서 호스트 C++ 컴파일러를 찾지 못했다. ci.yml 러너 이미지나 설치 단계를 확인할 것.\n"
+                f"     설치: {CXX_HOW}")
+        print("[건너뜀] parity - 호스트 C++ 컴파일러를 찾지 못했다. CI는 이 검사를 돌린다.\n"
+              f"     설치: {CXX_HOW}")
+        return SKIPPED
+    print(f"호스트 C++ 컴파일러: {cxx}")
+    # 정규화 검사도 위에서 고른 컴파일러를 쓴다. 안 그러면 --version이 실패해서 거른 c++를
+    # 그 검사가 PATH에서 다시 고른다(#408 교차 리뷰).
+    previous = os.environ.get(PARITY_CXX_ENV)
+    os.environ[PARITY_CXX_ENV] = cxx
+    try:
+        uv_run(["python", "test_normalization.py"], cwd=DEPLOY)
+    finally:
+        if previous is None:
+            os.environ.pop(PARITY_CXX_ENV, None)
+        else:
+            os.environ[PARITY_CXX_ENV] = previous
+    uv_run(["python", "check_parity.py", "--cxx", cxx], cwd=DEPLOY)
 
 
 BNO080_DIR = ROOT / "firmware" / "cosmos" / "imu_test"
@@ -1303,6 +1425,15 @@ TASKS = {t.name: t for t in [
          task_cad, inputs=["cad/hopper_params.scad", "cad/tools/*.py", "cad/print-orders/20261021-R2/*.zip",
                            "cad/reports/2026-10-21/*", "tests/test_cadcheck.py", "tests/test_interference.py"],
          tool=openscad_fingerprint),
+    Task("parity", "PPO Actor의 C++ 출력과 SB3 predict 비교(seed 0-199) + 정규화 단위 검사, C++ 컴파일러 없으면 건너뜀."
+         " policy_bench 헤더도 만든다 (#408)", task_parity,
+         inputs=["sim/deployment/*.py", "sim/deployment/*.cpp", "sim/deployment/*.hpp",
+                 "sim/sim_stage1/*.py", "sim/sim_stage1/*.yaml", "sim/sim_stage1/*.json",
+                 "sim/sim_stage1/*.zip", "sim/sim_stage1/*.pkl", "firmware/cosmos/policy_bench/src/main.cpp",
+                 "tests/test_hostcxx.py", *DEPS_IN],
+         outputs=["firmware/cosmos/policy_bench/include/actor_data.h"],
+         uses_env=True, needs_torch=True, tool=host_cxx_fingerprint,
+         requires=lambda: find_host_cxx() is not None, check_outputs=True),
     Task("bno080", "imu_test BNO080 beginSPI가 제품 ID 응답일 때만 성공하는지 PC에서 검사, C++ 컴파일러 없으면 건너뜀 (#297)",
          task_bno080, inputs=["firmware/cosmos/imu_test/src/BNO080.*", "firmware/cosmos/imu_test/host_test/*"],
          tool=cxx_fingerprint),
@@ -1328,7 +1459,7 @@ TASKS = {t.name: t for t in [
          " 단계 목록은 graph)", task_check,
          deps=["skills", "shiptest", "capture", "userpath", "kicadver", "cp949", "agentsref", "lint", "cad", "bno080",
                "vcruntime", "compile", "ledger", "sanity", "gate", "yaw", "smoke", "conncheck",
-               "trainargs", "stage2", "integrated"]),
+               "trainargs", "stage2", "integrated", "parity"]),
     Task("integrated", "통합 무출력 제어 루프 호스트 SIL - 회귀 시나리오, 교체 정책, Stage 1 폐루프 1회 (#288, #184),"
          " C++ 컴파일러 없으면 건너뜀", task_integrated,
          inputs=["firmware/cosmos/integrated/src/*", "firmware/cosmos/integrated/sil/*",
@@ -1374,7 +1505,9 @@ def ensure_env(name):
     바로 앞이 아니라 여기서 하는 이유: check에서 smoke는 gate·yaw 뒤에 돈다. 그 앞에서 멈춰야
     부원이 기다리지 않고 바로 설치 명령을 본다.
     """
-    needed = needed_tasks(name)
+    # 도구가 없어서 건너뛸 작업은 뺀다. 예: 컴파일러가 없는 PC에서 `python tasks.py parity`만 돌리면
+    # VC++ 런타임 확인에서 멈추지 않고 [건너뜀]을 출력해야 한다(#408 교차 리뷰).
+    needed = {n for n in needed_tasks(name) if TASKS[n].requires is None or TASKS[n].requires()}
     if not any(TASKS[n].uses_env for n in needed):
         return
     sync_to_lock(verbose=not (VENV / "pyvenv.cfg").exists())
