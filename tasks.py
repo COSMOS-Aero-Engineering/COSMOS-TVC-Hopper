@@ -844,6 +844,46 @@ def task_cad():
     print("발주 STL·31개 패키지 검사 통과")
 
 
+BNO080_DIR = ROOT / "firmware" / "cosmos" / "imu_test"
+BNO080_TEST = BNO080_DIR / "host_test" / "test_begin_spi.cpp"
+
+
+def find_cxx():
+    """호스트 C++ 컴파일러 경로. 없으면 None. Windows의 MSVC(cl)는 명령 형식이 달라서 찾지 않는다."""
+    for name in ("c++", "g++", "clang++"):
+        exe = shutil.which(name)
+        if exe:
+            return exe
+    return None
+
+
+def cxx_fingerprint():
+    exe = find_cxx()
+    if not exe:
+        return "none"
+    r = subprocess.run([exe, "--version"], capture_output=True, text=True, errors="replace")
+    return exe + " " + (r.stdout.splitlines() or [""])[0]
+
+
+def task_bno080():
+    """imu_test의 BNO080::beginSPI()가 제품 ID 응답일 때만 true인지 PC에서 검사한다(#297).
+
+    Teensy와 IMU 없이 BNO080.cpp를 가짜 Arduino·SPI(host_test/)와 함께 컴파일해서 돌린다.
+    C++ 컴파일러가 없는 PC에서는 건너뛴다. CI(환경변수 CI가 있음)에서는 건너뛰지 않고 실패한다.
+    """
+    exe = find_cxx()
+    if not exe:
+        if os.environ.get("CI"):
+            die("CI에서 C++ 컴파일러(c++, g++, clang++)를 찾지 못했다.")
+        print("[건너뜀] bno080 - C++ 컴파일러(c++, g++, clang++)를 찾지 못했다. CI는 이 검사를 돌린다.")
+        return SKIPPED
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / ("bno080_test.exe" if os.name == "nt" else "bno080_test")
+        run([exe, "-std=c++17", "-DARDUINO=100", "-I", str(BNO080_DIR / "host_test"),
+             str(BNO080_TEST), str(BNO080_DIR / "src" / "BNO080.cpp"), "-o", str(out)], cwd=ROOT)
+        run([str(out)], cwd=ROOT)
+
+
 # 한국어 Windows에서 출력을 파일이나 파이프로 돌리면 파이썬은 cp949로 쓴다. 출력 문자열에
 # em dash(U+2014)처럼 cp949에 없는 글자가 있으면 UnicodeEncodeError로 멈춘다(#137, #147, #170, #169).
 # CI는 Linux(UTF-8)에서 돌아서 이 결함을 보지 못한다. cp949 작업이 이것을 막는다(#171).
@@ -1194,6 +1234,9 @@ TASKS = {t.name: t for t in [
          task_cad, inputs=["cad/hopper_params.scad", "cad/tools/*.py", "cad/print-orders/20261021-R2/*.zip",
                            "cad/reports/2026-10-21/*", "test_cadcheck.py", "test_interference.py"],
          tool=openscad_fingerprint),
+    Task("bno080", "imu_test BNO080 beginSPI가 제품 ID 응답일 때만 성공하는지 PC에서 검사, C++ 컴파일러 없으면 건너뜀 (#297)",
+         task_bno080, inputs=["firmware/cosmos/imu_test/src/BNO080.*", "firmware/cosmos/imu_test/host_test/*"],
+         tool=cxx_fingerprint),
     Task("cp949", "print·raise 등 출력 문자열에 cp949에 없는 글자가 없는지 확인 (#171)."
          f" 범위: {', '.join(CP949_SCAN)}", task_cp949,
          inputs=[*CP949_SCAN, "test_cp949.py",
@@ -1209,7 +1252,7 @@ TASKS = {t.name: t for t in [
          task_agentsref, inputs=AGENTS_REF_SCAN),
     Task("check", "CI sim job의 check 단계와 같은 검사 (학습 자료 검사·펌웨어 빌드는 빠짐,"
          " 단계 목록은 graph)", task_check,
-         deps=["skills", "shiptest", "userpath", "kicadver", "cp949", "agentsref", "cad",
+         deps=["skills", "shiptest", "userpath", "kicadver", "cp949", "agentsref", "cad", "bno080",
                "vcruntime", "compile", "ledger", "sanity", "gate", "yaw", "smoke", "conncheck",
                "trainargs", "stage2"]),
     Task("trainargs", "train 작업의 인자를 ppo_ablation.py가 받는지 확인 (학습 안 함, #351)", task_trainargs,
