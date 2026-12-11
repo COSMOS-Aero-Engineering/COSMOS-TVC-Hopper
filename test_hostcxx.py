@@ -55,8 +55,19 @@ class FindHostCxx(unittest.TestCase):
     def test_fingerprint_changes_with_compiler(self):
         with mock.patch.object(tasks, "find_host_cxx", return_value=None):
             self.assertEqual(tasks.host_cxx_fingerprint(), "no-cxx")
-        with mock.patch.object(tasks, "find_host_cxx", return_value="/x/g++"):
-            self.assertEqual(tasks.host_cxx_fingerprint(), "/x/g++")
+        with mock.patch.object(tasks, "find_host_cxx", return_value="/x/cl"), \
+                mock.patch.object(tasks.subprocess, "run") as run:
+            self.assertEqual(tasks.host_cxx_fingerprint(), "/x/cl")
+        run.assert_not_called()
+
+    def test_fingerprint_changes_with_version_at_same_path(self):
+        def fingerprint(version):
+            out = subprocess.CompletedProcess([], 0, stdout=version)
+            with mock.patch.object(tasks, "find_host_cxx", return_value="/x/g++"), \
+                    mock.patch.object(tasks.subprocess, "run", return_value=out):
+                return tasks.host_cxx_fingerprint()
+        self.assertEqual(fingerprint("g++ 13.2\n"), "/x/g++\ng++ 13.2")
+        self.assertNotEqual(fingerprint("g++ 13.2"), fingerprint("g++ 14.1"))
 
 
 class ParityWithoutCompiler(unittest.TestCase):
@@ -148,6 +159,27 @@ class ParityCache(unittest.TestCase):
     def test_task_without_outputs_still_hits(self):
         tasks.cache_write("compile", "k")
         self.assertTrue(tasks.cache_hit("compile", "k"))
+
+
+class ParityEnv(unittest.TestCase):
+    """컴파일러가 없으면 parity만 돌릴 때 .venv와 VC++ 런타임을 준비하지 않는다(#408 교차 리뷰)."""
+
+    def ensure_env(self, name, cxx):
+        order = mock.Mock()
+        with mock.patch.object(tasks, "find_host_cxx", return_value=cxx), \
+                mock.patch.object(tasks, "sync_to_lock", order.sync), \
+                mock.patch.object(tasks, "ensure_vc_runtime", order.vc):
+            tasks.ensure_env(name)
+        return [c[0] for c in order.mock_calls]
+
+    def test_parity_without_compiler_prepares_nothing(self):
+        self.assertEqual(self.ensure_env("parity", None), [])
+
+    def test_parity_with_compiler_prepares_env_and_runtime(self):
+        self.assertEqual(self.ensure_env("parity", "/x/g++"), ["sync", "vc"])
+
+    def test_check_without_compiler_still_prepares_for_smoke(self):
+        self.assertEqual(self.ensure_env("check", None), ["sync", "vc"])
 
 
 class ParityWiring(unittest.TestCase):

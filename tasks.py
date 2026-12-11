@@ -469,7 +469,7 @@ SKIPPED_TASKS = []
 
 class Task:
     def __init__(self, name, doc, run=None, deps=(), inputs=(), outputs=(),
-                 cacheable=True, uses_env=False, tool=None, needs_torch=False):
+                 cacheable=True, uses_env=False, tool=None, needs_torch=False, requires=None):
         self.name = name
         self.doc = doc
         self.run = run or (lambda: None)
@@ -480,6 +480,9 @@ class Task:
         self.uses_env = uses_env          # .venv 상태를 캐시 키에 포함할지
         self.tool = tool                  # 외부 도구의 경로·버전 문자열을 돌려주는 함수. 캐시 키에 넣는다
         self.needs_torch = needs_torch    # torch를 불러오는지. Windows에서 VC++ 런타임을 먼저 확인한다(#108)
+        # 외부 도구가 있는지 돌려주는 함수. False면 이 작업은 건너뛰므로 ensure_env가 이 작업 때문에
+        # .venv와 VC++ 런타임을 준비하지 않는다(#408).
+        self.requires = requires
 
 
 def task_setup():
@@ -899,8 +902,21 @@ def find_host_cxx():
 
 
 def host_cxx_fingerprint():
-    """parity 작업의 캐시 키에 넣는 컴파일러 경로. 없으면 "no-cxx"다(cad의 openscad_fingerprint와 같은 이유)."""
-    return find_host_cxx() or "no-cxx"
+    """parity 작업의 캐시 키에 넣는 컴파일러 경로와 `--version` 출력. 없으면 "no-cxx"다.
+
+    cad의 openscad_fingerprint와 같은 이유다. 같은 경로의 컴파일러를 업데이트해도 다시 돈다(#408 교차 리뷰).
+    cl은 `--version`을 받지 않아서 경로만 쓴다.
+    """
+    cxx = find_host_cxx()
+    if not cxx:
+        return "no-cxx"
+    if Path(cxx).stem.lower() == "cl":
+        return cxx
+    try:
+        r = subprocess.run([cxx, "--version"], capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return cxx
+    return f"{cxx}\n{r.stdout.strip()}"
 
 
 def task_parity():
@@ -1297,7 +1313,8 @@ TASKS = {t.name: t for t in [
                  "sim/sim_stage1/*.zip", "firmware/cosmos/policy_bench/src/main.cpp",
                  "test_hostcxx.py", *DEPS_IN],
          outputs=["firmware/cosmos/policy_bench/include/actor_data.h"],
-         uses_env=True, needs_torch=True, tool=host_cxx_fingerprint),
+         uses_env=True, needs_torch=True, tool=host_cxx_fingerprint,
+         requires=lambda: find_host_cxx() is not None),
     Task("cp949", "print·raise 등 출력 문자열에 cp949에 없는 글자가 없는지 확인 (#171)."
          f" 범위: {', '.join(CP949_SCAN)}", task_cp949,
          inputs=[*CP949_SCAN, "test_cp949.py",
@@ -1357,7 +1374,9 @@ def ensure_env(name):
     바로 앞이 아니라 여기서 하는 이유: check에서 smoke는 gate·yaw 뒤에 돈다. 그 앞에서 멈춰야
     부원이 기다리지 않고 바로 설치 명령을 본다.
     """
-    needed = needed_tasks(name)
+    # 도구가 없어서 건너뛸 작업은 뺀다. 예: 컴파일러가 없는 PC에서 `python tasks.py parity`만 돌리면
+    # VC++ 런타임 확인에서 멈추지 않고 [건너뜀]을 출력해야 한다(#408 교차 리뷰).
+    needed = {n for n in needed_tasks(name) if TASKS[n].requires is None or TASKS[n].requires()}
     if not any(TASKS[n].uses_env for n in needed):
         return
     sync_to_lock(verbose=not (VENV / "pyvenv.cfg").exists())
