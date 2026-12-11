@@ -26,7 +26,7 @@ COSMOS PRJ-01. **이 문서가 "소프트웨어팀 웹 산출물"의 단일 진�
 
 ## 1. 왜 이게 필요한가
 
-홍보 발표(`docs/presentation/speaker-notes.md`, 2026-09-05)에서 이미 약속한 내용:
+홍보 발표(`docs/outreach/speaker-notes.md`, 2026-09-05)에서 이미 약속한 내용:
 
 > "같은 하드웨어, 같은 임무 조건에서 PID와 강화학습 정책을 각각 올려보고, 복원 시간이나 정상상태 오차
 > 같은 지표로 **정량적으로 직접 비교**하는 것이 이번 프로젝트의 진짜 핵심이고, 실제로 어느 쪽이 더 나은
@@ -137,6 +137,8 @@ COSMOS PRJ-01. **이 문서가 "소프트웨어팀 웹 산출물"의 단일 진�
 | `rpm` | rpm | 로터 RPM (있으면, 자이로 정차 보정용) | 양방향 DShot 텔레메트리 |
 
 - **추가 컬럼(2026-10-15, #23):** `source`(`SIM`/실물 구분), `qw,qx,qy,qz`(쿼터니언, §5.2), `reward`(시뮬레이션만). 시뮬레이션은 `sim/sim_stage1/export_episode.py`가 이 형식으로 저장하고, 웹 뷰어(`web/src/csv.js`)는 헤더 이름으로 읽는다.
+- **Stage 2 위치 컬럼(2026-12-02, #304):** `px,py,pz`는 세계 좌표의 CG 위치(m, Z 위, 바닥면 z = 0), `vx,vy,vz`는 세계 좌표 CG 속도(m/s)다. `sim/stage2/__main__.py`의 `COLUMNS`가 쓴다. 실물 로그에는 없다. 웹 뷰어는 세 열이 모두 있으면 기체를 그 위치에 놓는다. 열이 없으면 자세만 재생한다(결측). 열은 있는데 칸이 빈 행은 위치를 복원하지 못한 행(미복원)이고, 뷰어는 마지막으로 유효했던 위치에 둔다. 위치를 기체 원점(배기면)으로 바꿀 때 쓰는 CG는 `web/src/hopper.js`의 `STAGE2_CG_MM`이다.
+- **벤치 USB 수집 CSV(2026-12-11, #290):** `data/capture_bench.py convert`가 만든다. `source`는 `REAL`(실물 보드), `FIXTURE`(보드 없는 호스트 시험), `DRY_RUN`(통합 펌웨어가 출력을 연결하지 않은 행, #288)이다. `imu` 프로파일의 `t_ms`는 Teensy `millis()`가 아니라 호스트가 줄을 받은 시각(연결 시작 기준)이다. IMU 벤치 스케치가 `millis()`를 내보내지 않기 때문이다. `mode`는 `MANUAL`이다. `servo`, `rc`, `phase1` 프로파일의 CSV는 자세가 없는 채널 CSV이고 이 표의 형식이 아니다. 웹 자세 뷰어에 넣지 않는다.
 - **파일명 규칙은 이미 확정돼 있다** (`01-avionics-integration-final.md` §3.5): `data/YYYYMMDD-TCx-런번호.csv`.
   웹 앱은 이 이름 패턴으로 시험(TC)·날짜·런을 자동 인식하면 편함(예: 파일 목록에서 TC별로 그룹핑).
 - **지금 펌웨어 코드(`firmware/cosmos/imu_test/`, `throttle_serial/`)는 이 스키마로 안 찍고 있다** —

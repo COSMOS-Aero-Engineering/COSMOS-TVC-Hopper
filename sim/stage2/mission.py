@@ -4,8 +4,9 @@ The mission starts with the pads on the floor and the EDF stopped (LandingEnv
 options={"start": "ground"}). A cascaded PD tracks a smooth reference. It reads
 either the simulator truth ("truth") or a state estimate built from assumed
 sensors ("estimated"): IMU attitude and gyro, a downward range sensor and an
-optical-flow sensor. Every sensor constant below is an assumption for this
-comparison, not a datasheet or measured value.
+optical-flow sensor. The IMU constants come from the BNO085 datasheet (#410).
+The range and optical-flow constants are still assumptions: the team has not
+chosen these parts or their mount position.
 """
 from dataclasses import dataclass
 
@@ -35,14 +36,33 @@ MISSION_STEPS = int(round((sum(d for _, d in PHASES) + SETTLE_S) / CONTROL_DT))
 MAX_REF_SPEED = 0.40    # m/s, the env's hard-contact horizontal limit
 MAX_REF_ACCEL = 1.0     # m/s^2, LandingPD's horizontal acceleration clip
 
-# Assumed sensors for feedback="estimated".
-RANGE_MIN, RANGE_MAX, RANGE_SIGMA = 0.04, 4.0, 0.005   # m
-RANGE_POS = np.array([0.06, 0.0, 0.0])                 # m, CAD point on the exhaust plane
-FLOW_MIN_RANGE = 0.08                                  # m, flow invalid below this range
-FLOW_SIGMA = 0.03                                      # rad/s, flow-rate noise
-GYRO_SIGMA, GYRO_BIAS = 0.005, 0.01                    # rad/s noise, per-episode bias bound
-TILT_ERROR = np.deg2rad(0.5)                           # per-episode roll/pitch error bound
-YAW_WALK = np.deg2rad(0.2)                             # rad/sqrt(s), yaw random walk
+# Sensors for feedback="estimated".
+# ASSUMPTION (not a datasheet value): downward range and optical flow. The team has not
+# chosen these parts or their mount position. Follow-up issue: #461.
+RANGE_MIN, RANGE_MAX, RANGE_SIGMA = 0.04, 4.0, 0.005   # m, assumption
+RANGE_POS = np.array([0.06, 0.0, 0.0])                 # m, assumption: CAD point on the exhaust plane
+FLOW_MIN_RANGE = 0.08                                  # m, assumption: flow invalid below this range
+FLOW_SIGMA = 0.03                                      # rad/s, assumption: flow-rate noise
+# IMU: BNO085 Game Rotation Vector (accelerometer + gyroscope, no magnetometer; the design
+# uses no magnetometer, docs/design/01-avionics-integration-final.md section 7.5) and the
+# calibrated gyroscope. Source: CEVA BNO08X datasheet 1000-3927 v1.17,
+# https://www.ceva-ip.com/wp-content/uploads/BNO080_085-Datasheet.pdf
+# p. 49, section 6.7, Figure 6-14 "BNO08X Performance", Game Rotation Vector rows.
+# The datasheet made these values by simulated motion of 210 characterized devices. It does
+# not say if a value is a maximum or an RMS. This model uses each value as a uniform bound.
+# Roll/pitch: "Static Non-heading Error 1.5°", the bound of the total tilt error. The model
+# holds this error constant for the episode, so it uses the static value. "Dynamic Non-heading Error 2.5°" is not modeled.
+TILT_ERROR = np.deg2rad(1.5)       # rad, per-episode roll/pitch error bound
+# Yaw: "Dynamic Heading Drift 0.5°/min", as a per-episode constant drift rate.
+YAW_DRIFT = np.deg2rad(0.5) / 60   # rad/s, yaw drift-rate bound
+# Gyro bias: derived, not a datasheet line. The Game Rotation Vector heading has no
+# magnetometer correction (p. 31-32, section 2.2.2), so its drift is the residual gyro
+# bias after calibration. The same 0.5°/min bound is used on all three axes, and the
+# yaw error integrates the z-axis bias, so heading drift and gyro bias agree.
+GYRO_BIAS = YAW_DRIFT              # rad/s, per-episode bias bound
+# Gyro noise: not in the datasheet. "Gyroscope Dynamic Accuracy 3.1°/s" (Figure 6-14) is
+# the error during motion, not white noise. The old assumption stays; to be confirmed.
+GYRO_SIGMA = 0.005                 # rad/s, assumption
 
 
 def quintic(s):
@@ -125,7 +145,10 @@ class Estimator:
         self.body = airframe
         self.rng = rng
         self.gyro_bias = rng.uniform(-GYRO_BIAS, GYRO_BIAS, 3)
-        self.tilt_error = rng.uniform(-TILT_ERROR, TILT_ERROR, 2)
+        # One tilt error of up to TILT_ERROR in a random direction, so the total
+        # roll/pitch error stays inside the datasheet bound.
+        size, direction = rng.uniform(0, TILT_ERROR), rng.uniform(0, 2 * np.pi)
+        self.tilt_error = size * np.array([np.cos(direction), np.sin(direction)])
         self.yaw_error = 0.
         # Range sensor point relative to the CG, in body axes.
         self.sensor = RANGE_POS - airframe.cg
@@ -145,7 +168,8 @@ class Estimator:
 
     def __call__(self, obs):
         roll, pitch, yaw = euler(obs[6:10])
-        self.yaw_error += self.rng.normal(0, YAW_WALK * np.sqrt(CONTROL_DT))
+        # Heading drift is the residual z-axis gyro bias (see GYRO_BIAS).
+        self.yaw_error += self.gyro_bias[2] * CONTROL_DT
         quat = zyx_quat(roll + self.tilt_error[0], pitch + self.tilt_error[1], yaw + self.yaw_error)
         rates = obs[10:13] + self.gyro_bias + self.rng.normal(0, GYRO_SIGMA, 3)
         rot = rotation(quat)

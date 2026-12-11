@@ -19,3 +19,11 @@ export function bodyToThreeVec(x, y, z) {
 export function bodyToThreeQuat(qw, qx, qy, qz) {
   return new THREE.Quaternion(qx, qz, -qy, qw).normalize();
 }
+
+// Stage 2 위치 재생(#304). CSV의 px, py, pz는 세계 좌표의 CG 위치(m, Z 위)다.
+// 호퍼 모델의 원점은 배기면(body z = 0)이다. 그래서 배기면의 세계 위치 = CG 위치 - R·cg_body.
+// cgBodyMm: 배기면 기준 CG(기체 좌표, mm). 돌려주는 값: three 좌표(mm)의 모델 원점 위치.
+export function exhaustOriginThree(qw, qx, qy, qz, pxM, pyM, pzM, cgBodyMm) {
+  const cg = bodyToThreeVec(...cgBodyMm).applyQuaternion(bodyToThreeQuat(qw, qx, qy, qz));
+  return bodyToThreeVec(pxM * 1000, pyM * 1000, pzM * 1000).sub(cg);
+}
