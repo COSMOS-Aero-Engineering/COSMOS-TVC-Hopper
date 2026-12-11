@@ -1155,6 +1155,36 @@ def train_cmd():
     return ["python", "ppo_ablation.py", "train", *TRAIN_ARGS, "--out", str(TRAIN_OUT)]
 
 
+INTEGRATED = ROOT / "firmware" / "cosmos" / "integrated"
+
+
+def task_integrated():
+    """통합 무출력 제어 루프의 호스트 SIL 검사(#288, #184).
+
+    control.cpp와 CSV 작성기를 호스트 C++로 빌드해서 교체 정책 검사(policy_check)와 회귀 시나리오
+    (sil/check.py)를 돌린다. 그다음 Stage 1 환경과 폐루프로 seed 0 한 에피소드를 돌려서
+    sil/stage1.py와 Stage 1 인터페이스(env.state, info["throttle"] 등)가 맞는지 본다.
+    C++ 컴파일러가 없는 PC에서는 건너뛴다. CI(환경변수 CI가 있음)에서는 실패한다.
+    Teensy 이미지 빌드는 ci.yml firmware matrix의 integrated 항목이 한다.
+    """
+    cxx = next((shutil.which(n) for n in ("c++", "g++", "clang++") if shutil.which(n)), None)
+    if not cxx:
+        if os.environ.get("CI"):
+            die("CI에서 C++ 컴파일러(c++, g++, clang++)를 찾지 못했다.")
+        print("[건너뜀] integrated - C++ 컴파일러(c++, g++, clang++)를 찾지 못했다. CI는 이 검사를 돌린다.")
+        return SKIPPED
+    exe = ".exe" if os.name == "nt" else ""
+    flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror"]
+    with tempfile.TemporaryDirectory() as tmp:
+        sil = Path(tmp) / ("sil" + exe)
+        policy = Path(tmp) / ("policy-check" + exe)
+        run([cxx, *flags, "src/control.cpp", "src/telemetry.cpp", "sil/main.cpp", "-o", sil], cwd=INTEGRATED)
+        run([cxx, *flags, "src/control.cpp", "sil/policy_check.cpp", "-o", policy], cwd=INTEGRATED)
+        run([policy], cwd=INTEGRATED)
+        run([sys.executable, "sil/check.py", sil], cwd=INTEGRATED)
+        uv_run(["python", "sil/stage1.py", sil, Path(tmp) / "episode.csv", "--seed", "0"], cwd=INTEGRATED)
+
+
 def task_trainargs():
     """train 작업의 인자를 ppo_ablation.py의 인자 파서가 받는지 본다(#351). 학습은 하지 않는다.
 
@@ -1258,7 +1288,11 @@ TASKS = {t.name: t for t in [
          " 단계 목록은 graph)", task_check,
          deps=["skills", "shiptest", "userpath", "kicadver", "cp949", "agentsref", "cad", "bno080",
                "vcruntime", "compile", "ledger", "sanity", "gate", "yaw", "smoke", "conncheck",
-               "trainargs", "stage2"]),
+               "trainargs", "stage2", "integrated"]),
+    Task("integrated", "통합 무출력 제어 루프 호스트 SIL - 회귀 시나리오, 교체 정책, Stage 1 폐루프 1회 (#288, #184),"
+         " C++ 컴파일러 없으면 건너뜀", task_integrated,
+         inputs=["firmware/cosmos/integrated/src/*", "firmware/cosmos/integrated/sil/*",
+                 "firmware/cosmos/rc_bench/src/rc_logic.h", *SIM_IN], uses_env=True),
     Task("trainargs", "train 작업의 인자를 ppo_ablation.py가 받는지 확인 (학습 안 함, #351)", task_trainargs,
          inputs=SIM_IN, uses_env=True),
     Task("train", "PPO 본 학습 (#230 crashcost 조건 1M 스텝, 오래 걸림. PD 합격 기준 gate를 먼저 본다)",
