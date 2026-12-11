@@ -2,7 +2,7 @@
 RL 학습 전 합격 기준(#27): 도메인 랜덤화를 켠 상태에서 PD 기준 제어기가 안정화하는가.
 
 실행: python pd_gate.py                       PD만 평가, 기준 미달이면 exit 1
-      python pd_gate.py --model hopper_attitude_ppo.zip   같은 평가 seed로 PPO도 평가
+      python pd_gate.py --model hopper_attitude_ppo_230.zip   같은 평가 seed로 PPO도 평가
 
 합격: 평가 seed 0~199에서 PD(kp=8, kd=2)의 넘어짐 ≤ 5%, 최종 기울기 중앙값 ≤ 5°.
 베인 측력 상한(축당 ≤ Ft·sin(alpha_max))은 HopperAttitudeEnv 생성 시 vane_lift_gain()이 검사한다.

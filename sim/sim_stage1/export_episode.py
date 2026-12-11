@@ -19,7 +19,7 @@ Stage 1 에피소드를 웹 대시보드 CSV 형식(docs/design/02-web-dashboard
 실행 예:
   python export_episode.py --policy pd --no-dr --seed 0
   python export_episode.py --policy pd --episodes 5
-  python export_episode.py --policy ppo --model hopper_attitude_ppo.zip   (stable-baselines3 필요)
+  python export_episode.py --policy ppo --model hopper_attitude_ppo_230.zip   (stable-baselines3 필요)
 """
 import argparse
 import csv

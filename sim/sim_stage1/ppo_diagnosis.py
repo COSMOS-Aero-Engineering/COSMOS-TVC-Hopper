@@ -6,7 +6,7 @@ import numpy as np
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 
-from hopper_aviary import HopperAttitudeEnv
+from hopper_aviary import OBS_NAMES, HopperAttitudeEnv, state_from_obs
 from pd_gate import EVAL_SEEDS, evaluate, pd, row
 
 TRAIN_SEED = 10_000
@@ -23,8 +23,20 @@ class FixedThrottleEnv(gym.ActionWrapper):
         return np.append(np.asarray(action, dtype=np.float32), np.float32(1.0))
 
 
+def model_input(model, obs):
+    """Give a pre-#347 model its 7-input layout [phi, theta, psi, wx, wy, wz, throttle].
+
+    The default model hopper_attitude_ppo.zip was trained before psi became sin/cos (#347).
+    state_from_obs() returns psi wrapped to [-pi, pi]. The #346 check found no |psi| > pi step
+    on the evaluation seeds, so the old unwrapped input is the same on those seeds.
+    """
+    if model.observation_space.shape == (len(OBS_NAMES) - 1,):
+        return np.append(state_from_obs(obs), obs[-1]).astype(np.float32)
+    return obs
+
+
 def model_action(model, obs, deterministic=True):
-    return np.asarray(model.predict(obs, deterministic=deterministic)[0], dtype=np.float32)
+    return np.asarray(model.predict(model_input(model, obs), deterministic=deterministic)[0], dtype=np.float32)
 
 
 def ppo_policy(model, deterministic=True):
