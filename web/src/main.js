@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { parseLog } from './csv.js';
 import { bodyToThreeQuat, bodyToThreeVec, exhaustOriginThree } from './frames.js';
 import { buildHopper, poseVanes, STAGE2_CG_MM, VANE_COLORS } from './hopper.js';
-import { summarize } from './compare.js';
+import { lastValidPositions, max, min, summarize } from './compare.js';
 
 const $ = (id) => document.getElementById(id);
 // 반올림해서 0이 되는 작은 음수(-1e-12 등)는 "-0.0" 대신 "0.0"으로 쓴다
@@ -70,6 +70,8 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
+// 요약 표가 채워지면 창 크기는 그대로여도 #view 높이가 준다. 그때도 캔버스 크기를 맞춘다(그렇지 않으면 캔버스가 요약 표를 덮는다).
+new ResizeObserver(resize).observe(view);
 resize();
 
 // ---------- 재생 ----------
@@ -101,16 +103,14 @@ function posText(r, withPosition) {
 // 위치가 있는 행이면 CG 위치에 맞춰 모델 원점(배기면)을 옮긴다. 위치가 비면 원점에 둔다.
 // 장면 모드: 두 로그 중 하나라도 위치가 있으면 바닥면을 세계 z = 0에 둔다(worldMode).
 // 그때 위치가 없는 로그는 CG를 착지 높이(rest)의 패드 중앙에 둔 것으로 그린다. 두 모델이 같은 바닥을 쓴다.
-// 위치 열은 있는데 이 행만 비면(미복원) 마지막으로 유효했던 위치에 둔다. 원점으로 튀지 않게 한다.
+// 위치 열은 있는데 이 행만 비면(미복원) 그 행 이하에서 마지막으로 유효했던 위치에 둔다(lastValidPositions).
+// 앞에 유효한 행이 없으면 착지 높이에 둔다. 탐색 순서나 앞서 연 파일에 따라 위치가 달라지지 않는다.
 const REST_HEIGHT_M = (STAGE2_CG_MM[2] + 148) / 1000; // 패드 바닥 z = -148 mm (sim/stage2/model.py PAD_BOTTOM)
 let worldMode = false;
-function place(model, r, withPosition) {
+function place(model, r, cg) {
   if (!worldMode) { model.position.set(0, 0, 0); return; }
-  if (!withPosition) {
-    model.position.copy(exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, 0, 0, REST_HEIGHT_M, STAGE2_CG_MM));
-  } else if (r.px !== null && r.py !== null && r.pz !== null) {
-    model.position.copy(exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM));
-  }
+  const [x, y, z] = cg ?? [0, 0, REST_HEIGHT_M];
+  model.position.copy(exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, x, y, z, STAGE2_CG_MM));
 }
 
 function updateWorldMode() {
@@ -126,7 +126,7 @@ function showOther(t) {
   while (j < rs.length - 1 && rs[j + 1].t_ms <= t) j += 1;
   const r = rs[j];
   ghost.quaternion.copy(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz));
-  place(ghost, r, other.hasPosition);
+  place(ghost, r, other.positions[j]);
   poseVanes(ghostVanes, other.vanesValid ? [r.servo1, r.servo2, r.servo3, r.servo4] : [null, null, null, null]);
   $('other-t').textContent = r.t_ms + (t > rs[rs.length - 1].t_ms ? ' (끝)' : '');
   $('other-pos').textContent = posText(r, other.hasPosition);
@@ -137,7 +137,7 @@ function show(i) {
   const r = rows[idx];
   if (!r) return;
   hopper.quaternion.copy(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz));
-  place(hopper, r, hasPosition);
+  place(hopper, r, main.positions[idx]);
   poseVanes(vanes, vanesValid ? [r.servo1, r.servo2, r.servo3, r.servo4] : [null, null, null, null]);
   $('pos').textContent = posText(r, hasPosition);
   showOther(r.t_ms);
@@ -161,7 +161,7 @@ function load(text, name) {
   }
   rows = res.rows;
   hasPosition = res.hasPosition;
-  main = { rows, hasPosition, name };
+  main = { rows, hasPosition, name, positions: hasPosition ? lastValidPositions(rows) : rows.map(() => null) };
   updateWorldMode();
   playing = false;
   $('play').textContent = '재생';
@@ -184,7 +184,8 @@ function loadOther(text, name) {
     return;
   }
   const vanesOk = !res.rows.some((r) => [r.servo1, r.servo2, r.servo3, r.servo4].some((s) => s !== null && Math.abs(s) > 1));
-  other = { rows: res.rows, hasPosition: res.hasPosition, name, vanesValid: vanesOk };
+  other = { rows: res.rows, hasPosition: res.hasPosition, name, vanesValid: vanesOk,
+    positions: res.hasPosition ? lastValidPositions(res.rows) : res.rows.map(() => null) };
   // 기준 로그가 없으면 비교 모델을 자세를 맞출 시각이 없으므로 숨긴다.
   ghost.visible = res.rows.length > 0 && rows.length > 0;
   $('other-name').textContent = name;
@@ -222,8 +223,9 @@ function renderSummary() {
 function aimCamera() {
   if (!worldMode || !rows.length) { setCamera(false); return; }
   const all = [...(main && main.hasPosition ? main.rows : []), ...(other && other.hasPosition ? other.rows : [])];
-  const ys = all.filter((r) => r.pz !== null).map((r) => r.pz * 1000);
-  const mid = ys.length ? (Math.max(...ys) + Math.min(...ys)) / 2 : 300;
+  const ys = all.map((r) => (r.pz === null ? null : r.pz * 1000));
+  const hi = max(ys), lo = min(ys);
+  const mid = hi === null ? 300 : (hi + lo) / 2;
   controls.target.copy(bodyToThreeVec(0, 0, mid));
   camera.position.copy(bodyToThreeVec(1100, -1000, mid + 500));
   controls.update();

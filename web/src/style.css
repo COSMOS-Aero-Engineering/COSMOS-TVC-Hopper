@@ -36,7 +36,8 @@ footer { border-top: 1px solid var(--line); border-bottom: 0; }
 #status { color: var(--muted); }
 .file input { margin-left: 4px; }
 main { flex: 1; display: flex; min-height: 0; }
-#view { flex: 1; min-width: 0; }
+#view { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+#view canvas { display: block; }
 #readout {
   width: 180px;
   padding: 12px 16px;

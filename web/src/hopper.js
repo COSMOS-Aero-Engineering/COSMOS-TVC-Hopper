@@ -17,6 +17,8 @@ const CAD = {
   vane_thick: 2.5,
   foot_circle: 360,
   foot_z: -140,
+  foot_pad_d: 16,       // 발 범퍼(R2 발주품): foot_pad_d, foot_pad_h
+  foot_pad_h: 8,
   top_plate_z: 180,     // 01-avionics §7.7 상판 178~182
 };
 
@@ -98,6 +100,9 @@ export function buildHopper({ ghost = false } = {}) {
     leg.position.copy(top).add(bot).multiplyScalar(0.5);
     leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), bot.clone().sub(top).normalize());
     g.add(leg);
+    // 발 범퍼: cad/hopper_params.scad foot_pads(). 바닥이 z = foot_z - foot_pad_h = -148 mm다.
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(CAD.foot_pad_d / 2, CAD.foot_pad_d / 2, CAD.foot_pad_h, 24), legMat);
+    g.add(place(pad, (CAD.foot_circle / 2) * Math.cos(a), (CAD.foot_circle / 2) * Math.sin(a), CAD.foot_z - CAD.foot_pad_h / 2));
   }
 
   // 상판 (원판으로 단순화)

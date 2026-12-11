@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { parseLog } from '../src/csv.js';
-import { summarize } from '../src/compare.js';
+import { lastValidPositions, summarize } from '../src/compare.js';
 import { bodyToThreeQuat, bodyToThreeVec, exhaustOriginThree } from '../src/frames.js';
 import { buildHopper, poseVanes, STAGE2_CG_MM, VANE_ALPHA_MAX_DEG } from '../src/hopper.js';
 
@@ -134,6 +134,12 @@ for (const name of ['stage2-pd-s1000.csv', 'stage2-ppo-residual-s1000.csv']) {
   const origin = exhaustOriginThree(r.qw, r.qx, r.qy, r.qz, r.px, r.py, r.pz, STAGE2_CG_MM);
   const lowest = Math.min(...PADS.map((p) => origin.clone().add(bodyToThreeVec(...p).applyQuaternion(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz))).y));
   check(Math.abs(lowest) < 3, `${name}: 마지막 행 가장 낮은 패드 바닥 높이 ${lowest.toFixed(2)} mm (기대 0 ± 3)`);
+  // 화면에 그리는 모델 자체의 가장 낮은 점. 위 검사는 패드 좌표만 보므로 모델에 발 범퍼가 없어도 통과했다.
+  const model = buildHopper().group;
+  model.position.copy(origin);
+  model.quaternion.copy(bodyToThreeQuat(r.qw, r.qx, r.qy, r.qz));
+  const drawnLowest = new THREE.Box3().setFromObject(model, true).min.y;
+  check(Math.abs(drawnLowest) < 3, `${name}: 마지막 행 그린 모델의 가장 낮은 점 ${drawnLowest.toFixed(2)} mm (기대 0 ± 3)`);
   const m = summarize(res.rows, true);
   // 비행 중 최대 하강 속도다. 착지 순간 속도(강한 접촉 문턱 0.45 m/s)와 다르다.
   check(Number(m.maxDescent) > 0 && Number(m.end_ms) === r.t_ms,
@@ -155,6 +161,30 @@ for (const name of ['axis-test.csv', 'sim-pd-nodr-s0.csv']) {
 }
 const blank = parseLog(['t_ms,qw,qx,qy,qz,px,py,pz', '0,1,0,0,0,,,'].join('\n'));
 check(blank.hasPosition && blank.rows[0].px === null, '위치 열은 있고 칸이 빈 행은 위치 null(미복원)로 읽는다');
+
+// 미복원 행은 그 행 이하의 마지막 유효 위치를 쓴다. 앞에 유효한 행이 없으면 null(착지 높이에 그림).
+{
+  const gaps = parseLog(['t_ms,qw,qx,qy,qz,px,py,pz', '0,1,0,0,0,,,', '20,1,0,0,0,0.1,0,0.5',
+    '40,1,0,0,0,,,', '60,1,0,0,0,0.2,0,0.6', '80,1,0,0,0,,,'].join('\n')).rows;
+  const got = JSON.stringify(lastValidPositions(gaps));
+  const want = JSON.stringify([null, [0.1, 0, 0.5], [0.1, 0, 0.5], [0.2, 0, 0.6], [0.2, 0, 0.6]]);
+  check(got === want, `미복원 행 위치는 탐색 순서와 관계없이 그 행 이하의 마지막 유효 위치 ${got}`);
+}
+
+// 상승만 있는 로그의 최대 하강 속도는 음수가 아니라 0이다.
+{
+  const up = parseLog(['t_ms,qw,qx,qy,qz,px,py,pz,vz', '0,1,0,0,0,0,0,0.2,0.5', '20,1,0,0,0,0,0,0.21,0.5'].join('\n')).rows;
+  const m = summarize(up, true).maxDescent;
+  check(m === '0.000', `상승만 있는 로그: 최대 하강 속도 ${m} m/s (기대 0.000)`);
+}
+
+// 행이 아주 많은 로그(200,000행)에서도 요약이 멈추지 않는다. 행은 합성 값이다.
+{
+  const many = Array.from({ length: 200000 }, (_, i) => ({ t_ms: i, qw: 1, qx: 0, qy: 0, qz: 0, px: 0, py: 0, pz: i / 1e5, vz: -0.1 }));
+  let ok = true;
+  try { summarize(many, true); } catch (e) { ok = false; }
+  check(ok, '합성 200,000행 로그의 요약 계산이 RangeError 없이 끝난다');
+}
 
 if (failed) {
   console.log(`\n${failed}개 실패`);
