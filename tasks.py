@@ -1148,6 +1148,32 @@ def task_agentsref():
     print(f"AGENTS.md 절 참조 {count}건 확인 - 없는 절 없음")
 
 
+WEB = ROOT / "web"
+# lint 작업의 입력. Ruff 설정(pyproject.toml)과 버전(uv.lock), Biome 설정과 버전(package-lock.json)을 함께 넣는다.
+# web/은 폴더 전체를 넣는다. Biome이 검사하는 파일(vite.config.js 등)이 입력에서 빠지면 그 파일만 고쳤을 때
+# 캐시가 맞아서 Biome이 돌지 않는다. node_modules는 SKIP_DIRS가 뺀다.
+LINT_IN = ["**/*.py", "pyproject.toml", "uv.lock", "web/**/*"]
+
+
+def task_lint():
+    """Ruff(파이썬)와 Biome(web/)으로 오류 규칙만 검사한다(#479 1단계). 포맷은 검사하지 않는다(#480).
+
+    Ruff는 uv dev 그룹으로 .venv에 설치된다. 규칙은 루트 pyproject.toml의 [tool.ruff.lint]에 있다.
+    Biome은 web/에서 `npm ci`로 설치한 경우에만 돌린다. node_modules가 없으면 건너뛴다.
+    CI의 sim job은 web/ 의존성을 설치하지 않아서 Biome을 건너뛴다. 대신 web job의 `npm run check`가
+    `npm run lint`(biome lint)를 돌린다.
+    """
+    uv_run(["ruff", "check"], cwd=ROOT)
+    npx = shutil.which("npx")
+    if not npx or not (WEB / "node_modules" / "@biomejs" / "biome").is_dir():
+        print("[건너뜀] lint의 Biome - web/node_modules에 @biomejs/biome이 없거나 npx가 없다.\n"
+              "     web/ 코드를 바꿨으면 web/에서 `npm ci` 뒤 `npx biome lint`를 실행한다.\n"
+              "     CI는 web job의 `npm run check`에서 Biome을 돌린다.")
+        return SKIPPED
+    run([npx, "--no-install", "biome", "lint"], cwd=WEB)
+    return None
+
+
 def task_check():
     print("\n전부 통과. PR 올려도 된다.")
 
@@ -1295,9 +1321,12 @@ TASKS = {t.name: t for t in [
                  "kicad/reports/2026-10-19/erc.json"]),
     Task("agentsref", "다른 문서가 쓴 AGENTS.md 절 이름이 AGENTS.md 제목에 있는지 확인 (#183)",
          task_agentsref, inputs=AGENTS_REF_SCAN),
+    Task("lint", "Ruff(파이썬)와 Biome(web/)의 오류 규칙 검사, 포맷 검사 안 함."
+         " Biome은 web/node_modules가 없으면 건너뜀 (#479)", task_lint,
+         inputs=LINT_IN, uses_env=True),
     Task("check", "CI sim job의 check 단계와 같은 검사 (학습 자료 검사·펌웨어 빌드는 빠짐,"
          " 단계 목록은 graph)", task_check,
-         deps=["skills", "shiptest", "capture", "userpath", "kicadver", "cp949", "agentsref", "cad", "bno080",
+         deps=["skills", "shiptest", "capture", "userpath", "kicadver", "cp949", "agentsref", "lint", "cad", "bno080",
                "vcruntime", "compile", "ledger", "sanity", "gate", "yaw", "smoke", "conncheck",
                "trainargs", "stage2", "integrated"]),
     Task("integrated", "통합 무출력 제어 루프 호스트 SIL - 회귀 시나리오, 교체 정책, Stage 1 폐루프 1회 (#288, #184),"

@@ -31,3 +31,51 @@ package = false
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+# 개발 도구(#479). `uv sync`는 dev 그룹을 기본으로 설치한다. 그래서 `python tasks.py setup`이 Ruff도 설치한다.
+# 버전은 정확한 값으로 고정한다. Ruff는 0.x라 마이너 판이 바뀌면 규칙 동작이 바뀔 수 있다.
+[dependency-groups]
+dev = ["ruff==0.17.6"]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ruff (#479 1단계): 버그를 뜻하는 오류 규칙만 검사한다. 포맷은 검사하지 않는다.
+#   uv run ruff check        린트 (python tasks.py lint, check에 포함)
+#   uv run ruff format       쓰지 않는다. 전체 포맷과 포맷 검사는 #480(2단계)에서 켠다.
+#
+# 설정은 이 파일 하나다. sim/pyproject.toml에는 [tool.ruff]가 없다. Ruff는 [tool.ruff]가 없는
+# pyproject.toml을 무시하므로, sim/ 아래 파일에도 이 설정이 그대로 적용된다
+# (https://docs.astral.sh/ruff/configuration/). sim/pyproject.toml에 [tool.ruff]를 새로 만들면
+# Ruff는 설정을 합치지 않고 그 파일만 쓴다. 그때는 그 표에 extend = "../pyproject.toml"을 둔다.
+# ─────────────────────────────────────────────────────────────────────────────
+[tool.ruff]
+target-version = "py312"
+# .gitignore에 있는 폴더(.venv, node_modules 등)는 기본값(respect-gitignore)으로 빠진다.
+
+[tool.ruff.lint]
+# select에 규칙을 직접 적는다. "ALL"이나 넓은 그룹은 Ruff를 올릴 때 새 규칙이 저절로 켜진다.
+#   F    pyflakes: 정의하지 않은 이름, 쓰지 않는 import·변수, 잘못된 % 포맷 등
+#   E9   문법 오류, 파일을 읽지 못함
+#   B0xx flake8-bugbear 중 실제 버그를 뜻하는 규칙만 고른다:
+#        B002 단항 ++, B003 os.environ 대입, B004 callable 대신 hasattr(__call__), B006 변경 가능한 기본 인자,
+#        B012 finally 안의 return·break, B015·B018 쓰이지 않는 비교·식, B016 리터럴 raise,
+#        B017 assertRaises(Exception), B020 루프 변수가 반복 대상을 덮음, B025 같은 except 중복,
+#        B029 빈 except 튜플, B030 except에 클래스가 아닌 값, B032 주석 없는 타입 대입 오타, B033 set 중복 원소
+#   B023(루프 변수를 묶지 않는 함수)은 넣지 않았다. 지금 걸리는 8건(파일 3개)은 모두 같은 반복 안에서
+#   함수를 바로 부르는 경우라 버그가 아니다(sim/stage2/test_landing.py, ste-ko-lint.py).
+select = [
+    "F", "E9",
+    "B002", "B003", "B004", "B006", "B012", "B015", "B016", "B017", "B018",
+    "B020", "B025", "B029", "B030", "B032", "B033",
+]
+# F541(자리표시자 없는 f-string)은 버그가 아니라 문체다. 지금 3곳이 걸린다. #480에서 고치고 켠다.
+ignore = ["F541"]
+
+[tool.ruff.lint.per-file-ignores]
+# 1단계는 기존 코드를 고치지 않는다. 아래 예외는 #480(2단계)에서 코드를 고치고 지운다.
+# PARTS를 import하지만 쓰지 않는다(F401).
+"tests/test_interference.py" = ["F401"]
+
+[tool.ruff.format]
+# 2단계(#480) 때 쓸 설정이다. 1단계는 `ruff format`을 실행하지도 검사하지도 않는다.
+# 줄 길이(line-length, 기본 88)는 #480에서 정한다. 린트 규칙 중 줄 길이를 보는 E501은 켜지 않았다.
+quote-style = "double"

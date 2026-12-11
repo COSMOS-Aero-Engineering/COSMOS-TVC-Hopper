@@ -79,6 +79,16 @@ python tasks.py sanity     # 환경이 살아 있는지 확인
 다시 돌리지 않는다(약 39초 → 1초). 어떤 작업이 왜 건너뛰어지는지는 `python tasks.py graph`,
 캐시를 무시하려면 `--force`, 아예 비우려면 `python tasks.py clean`.
 
+`check`에는 `lint` 작업이 들어 있다(#479). 따로 돌리려면 아래 명령을 쓴다. 지금은 버그를 뜻하는
+오류 규칙만 검사하고, 코드 모양(포맷)은 검사하지 않는다. 포맷은 #480에서 켠다. `ruff format`이나
+`biome format`으로 기존 파일을 고치지 않는다. 열린 PR이 모두 충돌한다.
+
+```bash
+uv run ruff check              # 파이썬 오류 규칙 검사 (설정: 루트 pyproject.toml의 [tool.ruff])
+cd web
+npx biome lint                 # web/ 오류 규칙 검사 (설정: web/biome.jsonc, 먼저 npm ci)
+```
+
 환경을 다 갖췄으면 `hopper_aviary.py`를 열어보고, AI에게 이렇게 물어본다 — 그냥 읽고 넘어가지 말고 답을 **자기 말로 3문장**으로 줄여 팀 채팅방에 올릴 것. 서로 다르게 요약된 지점이 팀이 헷갈리는 지점이다.
 
 ```
@@ -146,7 +156,7 @@ PR #10에서 10 N 정적추력을 기준으로 역산한 **잠정값 `1.1e-6`**�
    김준원(`junwonkim07`) 두 명뿐이다. CODEOWNERS는 자동 리뷰 알림이 너무 많이 생겨 삭제됐다(PR #12).
    작성자가 두 사람 외의 부원이면 둘 중 한 명을 직접 리뷰어로 지정한다.
 4. **로컬 검사와 CI가 모두 통과해야 승인 대상이다.** PR 전에 `python tasks.py check`를 실행하고,
-   웹 변경은 `web/`에서 `npm ci`, `npm run check`, `npm run build`도 실행한다. GitHub의 sim 검사,
+   웹 변경은 `web/`에서 `npm ci`, `npm run check`(Biome 린트 포함), `npm run build`도 실행한다. GitHub의 sim 검사,
    `web — 축 검사 + Vite 빌드`, `firmware — 전체` 검사가 초록불인지 확인한다. `firmware — 전체`는
    PlatformIO 펌웨어 빌드 5개(`imu_test`, `imu_test_i2c`, `throttle_serial`, `servo_bench`, `rc_bench`)가 모두 성공해야 초록불이 된다.
    펌웨어 빌드 목록의 정본은 `.github/workflows/ci.yml`의 `matrix.project`다.
