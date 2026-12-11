@@ -142,6 +142,7 @@ function show(i) {
   $('pos').textContent = posText(r, hasPosition);
   showOther(r.t_ms);
   $('t').textContent = r.t_ms;
+  $('source').textContent = r.source ?? '미기록';
   $('mode').textContent = r.mode ?? '-';
   $('phi').textContent = deg(r.phi);
   $('theta').textContent = deg(r.theta);
