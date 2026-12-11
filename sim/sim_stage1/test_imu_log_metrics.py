@@ -189,7 +189,7 @@ class MainTest(unittest.TestCase):
 
     def test_tc3_end_to_end_csv(self):
         t, x = decay(400, 0.01, 10.0, 1.0)
-        rows = ["t_ms,mode,phi,theta"] + [f"{1000 * a:.0f},PID,{np.radians(b):.6f},0" for a, b in zip(t, x)]
+        rows = ["BNO085 OK at 0x4B", "t_ms,mode,phi,theta"] + [f"{1000 * a:.0f},PID,{np.radians(b):.6f},0" for a, b in zip(t, x)]
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "synthetic_tc3.csv"
             path.write_text("\n".join(rows) + "\n", encoding="utf-8")

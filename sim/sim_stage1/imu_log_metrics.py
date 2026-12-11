@@ -29,7 +29,7 @@
      `pio device monitor --filter time --filter log2file`로 받으면 줄 앞에 "HH:MM:SS.mmm > "가 붙는다.
      PlatformIO의 time 필터(platformio/device/monitor/filters/time.py)가 붙이는 형식이다.
      시각이 없는 줄도 읽지만 그때는 --start-s, --end-s, tc3을 쓸 수 없다.
-  2. CSV. 헤더에 t_ms가 있어야 한다. 자세는 phi, theta(rad, docs/design/02-web-dashboard-design.md §4
+  2. CSV. 헤더에 t_ms가 있어야 한다. 헤더 앞 줄(부팅 메시지 등)은 건너뛴다. 숫자가 아닌 칸이 있는 줄도 건너뛴다. 자세는 phi, theta(rad, docs/design/02-web-dashboard-design.md §4
      데이터 계약)나 roll_deg, pitch_deg(°, data/README.md 권장 컬럼)로 읽는다.
 
 시간 창: --start-s, --end-s는 로그 첫 줄의 시각에서 잰 초다. 보드가 움직인 구간을 빼거나
@@ -144,9 +144,10 @@ def load_log(path):
     """파일 내용을 보고 형식을 골라 읽는다. BOM이 있는 UTF-8도 읽는다(PowerShell 5.1 Out-File)."""
     text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
     lines = text.splitlines()
-    first = next((ln for ln in lines if ln.strip()), "")
-    if "t_ms" in first.split(","):
-        return parse_csv(lines)
+    # 시리얼로 받은 CSV는 헤더 앞에 부팅 메시지가 있을 수 있다. t_ms 헤더 줄부터 CSV로 읽는다.
+    head = next((i for i, ln in enumerate(lines) if "t_ms" in [c.strip() for c in ln.split(",")]), None)
+    if head is not None:
+        return parse_csv(lines[head:])
     return parse_serial_text(lines)
 
 
