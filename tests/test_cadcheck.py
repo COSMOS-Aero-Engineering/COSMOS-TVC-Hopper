@@ -173,7 +173,7 @@ class ExportedMeshRegression(unittest.TestCase):
 
     def export(self, content):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("cad_export", Path(__file__).parent / "cad/tools/export_print_parts.py")
+        spec = importlib.util.spec_from_file_location("cad_export", Path(__file__).resolve().parent.parent / "cad/tools/export_print_parts.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as tmp:
@@ -240,7 +240,7 @@ class RealExportRegression(unittest.TestCase):
 
     def export(self, body):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("real_cad_export", Path(__file__).parent / "cad/tools/export_print_parts.py")
+        spec = importlib.util.spec_from_file_location("real_cad_export", Path(__file__).resolve().parent.parent / "cad/tools/export_print_parts.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,7 +269,7 @@ class RealExportRegression(unittest.TestCase):
 class OffsetRingMassRegression(unittest.TestCase):
     def test_ring_centroid_preserves_mount_position(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("cg_estimate", Path(__file__).parent / "cad/cg/cg_estimate.py")
+        spec = importlib.util.spec_from_file_location("cg_estimate", Path(__file__).resolve().parent.parent / "cad/cg/cg_estimate.py")
         cg = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cg)
         row = dict(shape="ring", mass_g=36.0, x=10.0, y=-89.0, z=136.96,
@@ -281,7 +281,7 @@ class OffsetRingMassRegression(unittest.TestCase):
 
     def test_bail_centroid_follows_semicircle_and_both_legs(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("cg_estimate_bail", Path(__file__).parent / "cad/cg/cg_estimate.py")
+        spec = importlib.util.spec_from_file_location("cg_estimate_bail", Path(__file__).resolve().parent.parent / "cad/cg/cg_estimate.py")
         cg = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cg)
         row = dict(shape="bail", mass_g=9.33, x=0.0, y=0.0, z=194.0,

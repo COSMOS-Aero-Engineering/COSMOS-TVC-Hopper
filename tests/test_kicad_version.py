@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "kicad" / "_tools"))
 import gen_schematic  # noqa: E402  (위 경로를 넣은 뒤에 불러야 한다)
 

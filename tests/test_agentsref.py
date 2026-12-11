@@ -172,7 +172,7 @@ class ScanAgentsRefs(unittest.TestCase):
             "AGENTS.md": AGENTS_TEXT + "\n아래 §교훈.\n위 §없는절1.\n",
             "docs/a.md": "x\n`AGENTS.md` §작업 순서\n`AGENTS.md` §없는절2\n",
             "tool.py": "# AGENTS.md §핵심 규칙 3\n",
-            "test_agentsref.py": "# AGENTS.md §없는절3\n",
+            "tests/test_agentsref.py": "# AGENTS.md §없는절3\n",
             "notes.pdf": "AGENTS.md §없는절4\n",
         })
         names, count, hits = tasks.scan_agents_refs(root, tasks.AGENTS_REF_SCAN)
