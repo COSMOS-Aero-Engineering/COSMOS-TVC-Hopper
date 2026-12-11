@@ -11,14 +11,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .control import LandingPD
+from .control import TOUCHDOWN_HEIGHT, LandingPD
 from .env import CONTROL_DT
 from .model import GRAVITY, MAX_THRUST, euler
 
 # Mission shape. Heights are CG heights above the resting CG height.
 HOVER_HEIGHT = 0.50     # m
 PAD_XY = (0.50, 0.0)    # m, world landing pad center. The start is near the origin.
-TOUCHDOWN_CUT = 0.003   # m, same 3 mm throttle cut as LandingPD
+TOUCHDOWN_CUT = TOUCHDOWN_HEIGHT   # m, same 3 mm throttle cut as LandingPD
 CUT_CONFIRM_STEPS = 5   # consecutive control steps (0.1 s) below TOUCHDOWN_CUT before the cut (#409)
 LAND_OVERSHOOT = 0.03   # m, the landing reference ends this far below rest height
 PHASES = (              # name, duration (s)
