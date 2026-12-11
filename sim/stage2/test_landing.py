@@ -126,6 +126,24 @@ class LandingTest(unittest.TestCase):
         np.testing.assert_array_equal(trace(21), trace(21))
         self.assertFalse(np.array_equal(trace(21), trace(22)))
 
+    def test_start_options(self):
+        # #438: default height and tilt draw the same numbers as reset without options.
+        env = LandingEnv()
+        for seed in (1000, 1050):
+            plain, _ = env.reset(seed=seed)
+            same, _ = env.reset(seed=seed, options={"height": (0.45, 0.65), "tilt": 0.055})
+            np.testing.assert_array_equal(plain, same)
+        for seed in range(1000, 1020):
+            env.reset(seed=seed, options={"height": (0.65, 1.0), "tilt": 0.11})
+            height = env.data.qpos[2] - env.airframe.rest_height
+            self.assertTrue(0.65 <= height <= 1.0)
+            angles = np.zeros(3)
+            mujoco.mju_quat2Vel(angles, env.data.qpos[3:7], 1.)
+            self.assertLess(np.abs(angles).max(), 0.11 * np.sqrt(3) + 1e-9)
+        for bad in ({"height": 0.5}, {"height": (0.1, 0.2, 0.3)}, {"height": (0.6, 0.5)}, {"tilt": -0.1}):
+            with self.assertRaises(ValueError):
+                env.reset(seed=1000, options=bad)
+
     def test_gravity_and_tilted_thrust(self):
         env = LandingEnv()
         env.reset(seed=1)
@@ -221,13 +239,12 @@ class MissionTest(unittest.TestCase):
                 self.assertEqual(phase["est_pos_rms_m"], 0.)
 
     def test_estimated_feedback_mission(self):
-        (_, seed0), (_, seed1) = self.estimated
-        self.assertEqual(seed0["outcome"], "landed", seed0)
-        self.assertLess(seed0["touchdown_xy_error_m"], 0.20)
-        # Known failure (README, #409): range noise (sigma 5 mm) cuts the EDF at 2.2 mm
-        # estimated height while the true height is 12.9 mm, and the drop is a hard contact.
-        self.assertEqual(seed1["outcome"], "hard_contact", seed1)
-        self.assertIsNone(seed1["touchdown_xy_error_m"])
+        for _, result in self.estimated:
+            # Seed 1 used to be a hard contact (0.499 m/s): one noisy height sample cut the
+            # EDF at 12.9 mm. The cut now needs CUT_CONFIRM_STEPS samples in a row (#409).
+            self.assertEqual(result["outcome"], "landed", result)
+            self.assertLess(result["touchdown_xy_error_m"], 0.20)
+            self.assertLessEqual(result["impact_m_s"], 0.30)
         for _, result in self.estimated:
             # The flow-integrated position drifts away from the truth.
             self.assertGreater(result["phases"]["hover2"]["est_pos_rms_m"], 0.)
@@ -236,6 +253,33 @@ class MissionTest(unittest.TestCase):
             self.assertEqual(result["range_valid_fraction"], 1.)
             self.assertEqual(result["flow_valid_fraction"], 1.)
             json.dumps(result)
+
+    def test_position_integral_removes_hover_offset(self):
+        # Without the integral the CG offset leaves about (0.007, -0.016) m in `hover1` (#409).
+        for records, _ in self.truth:
+            rows = [r for r in records if r["phase"] == "hover1"][-25:]
+            mean = np.mean([r["obs"][:2] - r["ref_pos"][:2] for r in rows], axis=0)
+            self.assertLess(np.linalg.norm(mean), 0.010)
+
+    def test_integral_is_conditional_and_clamped(self):
+        from sim.stage2.mission import State, TrackingPD
+        body = self.env.airframe
+        controller = TrackingPD(body)
+        quat = np.array([1., 0., 0., 0.])
+        ref = (np.zeros(3), np.zeros(3), np.zeros(3))
+
+        def step(height, offset, cut=False):
+            state = State(np.array([offset, 0., body.rest_height + height]), np.zeros(3), quat, np.zeros(3))
+            controller.command(state, *ref, cut)
+            return controller.integral[0]
+
+        self.assertEqual(step(0.0, 0.05), 0.)       # on the ground: no wind-up
+        self.assertEqual(step(0.2, 0.05, cut=True), 0.)    # cut: no integration
+        self.assertLess(step(0.2, 0.05), 0.)        # airborne with error: integrates
+        for _ in range(2000):
+            step(0.2, 0.05)
+        self.assertAlmostEqual(controller.integral[0], -TrackingPD.I_MAX_XY)    # clamped
+        self.assertEqual(controller.integral[1], 0.)
 
     def test_throttle_cut_latches(self):
         for records, _ in self.truth + self.estimated:
@@ -315,6 +359,133 @@ class PpoBudgetTest(unittest.TestCase):
         row = evaluate_policy(LandingPD(base.airframe), list(EVAL_SEEDS)[:2])
         self.assertEqual(row["landed"], 2)
         self.assertEqual(sum(row[k] for k in OUTCOMES), row["episodes"])
+
+    def test_learning_aids(self):
+        from .ppo_budget import (
+            CURRICULUM_END, CURRICULUM_START, GAMMA, make_env, make_eval_env,
+        )
+        pd = LandingPD(LandingEnv().airframe)
+        # residual with a zero correction is PD itself, including the touchdown throttle cut.
+        plain, wrapped = LandingEnv(), make_eval_env(("residual",))
+        a, _ = plain.reset(seed=1000)
+        b, _ = wrapped.reset(seed=1000)
+        while True:
+            a, ra, ta, ua, ia = plain.step(pd(a))
+            b, rb, tb, ub, ib = wrapped.step(np.zeros(5))
+            np.testing.assert_allclose(a, b, rtol=1e-4, atol=1e-5)  # float32 PD vs float64 sum
+            if ta or ua:
+                break
+        self.assertEqual((ia["outcome"], ib["outcome"]), ("landed", "landed"))
+        # shaping adds gamma*phi(s') - phi(s), phi = 0 in a terminal state.
+        shaped, base = make_env("env", ("shaped",)), LandingEnv()
+        o, _ = shaped.reset(seed=1000)
+        base.reset(seed=1000)
+        phi, extra = shaped.phi, 0.
+        self.assertLess(phi, 0.)
+        while True:
+            action = pd(o)
+            o, r, terminated, truncated, _ = shaped.step(action)
+            _, rb, *_ = base.step(action)
+            extra += r - rb
+            if terminated or truncated:
+                break
+        self.assertTrue(terminated)
+        self.assertAlmostEqual(shaped.phi, 0.)
+        self.assertGreater(extra, 0.)
+        # curriculum starts low and ends at the LandingEnv range.
+        low = make_env("env", ("curriculum",), n_envs=2, ramp_steps=100)
+        rest = low.unwrapped.airframe.rest_height
+        o, _ = low.reset(seed=0)
+        self.assertTrue(CURRICULUM_START[0] <= o[2] - rest <= CURRICULUM_START[1])
+        low.seen = 1000
+        o, _ = low.reset(seed=0)
+        self.assertTrue(CURRICULUM_END[0] <= o[2] - rest <= CURRICULUM_END[1])
+        # timeterm reports a time-limit stop as terminated; timeobs adds elapsed / max_steps.
+        timed = make_env("env", ("timeterm", "timeobs"))
+        timed.unwrapped.max_steps = 4
+        o, _ = timed.reset(seed=3)
+        self.assertEqual((o.shape, o[-1]), ((19,), 0.))
+        for _ in range(4):
+            o, _, terminated, truncated, info = timed.step(np.zeros(5))
+        self.assertEqual((terminated, truncated, info["outcome"], o[-1]), (True, False, "time_limit", 1.))
+        self.assertEqual(GAMMA, 0.99)
+        with self.assertRaisesRegex(ValueError, "cannot be combined"):
+            make_env("env", ("shaped", "timeterm"))
+        ground = make_env("env", ("curriculum",))
+        o, _ = ground.reset(seed=0, options={"start": "ground"})
+        self.assertAlmostEqual(o[2], ground.unwrapped.airframe.rest_height, places=6)
+
+    def test_cutoff_forces_throttle_off_on_the_pad(self):
+        from .ppo_budget import make_env, make_eval_env
+        for env in (make_env("env", ("cutoff",)), make_eval_env(("cutoff",))):
+            env.reset(seed=0, options={"start": "ground"})
+            seen = []
+            inner = env.env.step
+            env.env.step = lambda a: (seen.append(np.array(a)), inner(a))[1]
+            env.step(np.ones(5, dtype=np.float32))
+            self.assertEqual(seen[-1][4], -1.)
+            self.assertTrue(np.all(seen[-1][:4] == 1.))
+        air = make_env("env", ("cutoff",))
+        air.reset(seed=0)
+        seen = []
+        inner = air.env.step
+        air.env.step = lambda a: (seen.append(np.array(a)), inner(a))[1]
+        air.step(np.full(5, 0.5, dtype=np.float32))
+        self.assertEqual(seen[-1][4], 0.5)
+
+    def test_interface_methods_round_trip(self):
+        import subprocess
+        import sys
+        import tempfile
+        from .ppo_budget import evaluate_policy, load_ppo
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd = [sys.executable, "-m", "sim.stage2.ppo_budget", "train", "--condition", "vecnorm",
+                   "--method", "residual", "timeobs", "shaped", "--envs", "2", "--threads", "1",
+                   "--n-steps", "64", "--batch", "64", "--budgets", "128", "--out", tmp]
+            subprocess.run(cmd, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
+            stem = Path(tmp) / "ppo-vecnorm-residual-timeobs-shaped-s41-128"
+            meta = json.loads(Path(str(stem) + ".json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["methods"], ["residual", "timeobs", "shaped"])
+            policy = load_ppo(stem)
+            self.assertEqual(policy.methods, ("residual", "timeobs"))
+            row = evaluate_policy(policy, [1000])
+            self.assertEqual(row["episodes"], 1)
+            self.assertEqual(meta["residual_scale"], 0.3)
+            self.assertEqual(policy.residual_scale, 0.3)
+            # A non-default scale is in the file name and the .json, and load_ppo restores it (#438).
+            cmd[cmd.index("--out"):cmd.index("--out")] = ["--residual-scale", "0.15"]
+            subprocess.run(cmd, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
+            scaled = load_ppo(Path(tmp) / "ppo-vecnorm-residual-timeobs-shaped-r0.15-s41-128")
+            self.assertEqual(scaled.residual_scale, 0.15)
+            # cutoff is restored from the .json so evaluate applies it (#437).
+            cut = cmd[:cmd.index("--method") + 1] + ["cutoff"] + cmd[cmd.index("--envs"):cmd.index("--residual-scale")] + cmd[cmd.index("--out"):]
+            subprocess.run(cut, check=True, cwd=Path(__file__).resolve().parents[2], capture_output=True)
+            self.assertEqual(load_ppo(Path(tmp) / "ppo-vecnorm-cutoff-s41-128").methods, ("cutoff",))
+
+    def test_impact_penalty_and_residual_scale(self):
+        from .ppo_budget import IMPACT_WEIGHT, make_env, make_eval_env
+        pd = LandingPD(LandingEnv().airframe)
+        # impact subtracts IMPACT_WEIGHT * impact_m_s only on the landed step.
+        penalized, base = make_env("env", ("impact",)), LandingEnv()
+        o, _ = penalized.reset(seed=1000)
+        base.reset(seed=1000)
+        while True:
+            action = pd(o)
+            o, r, terminated, truncated, info = penalized.step(action)
+            _, rb, *_ = base.step(action)
+            if terminated or truncated:
+                break
+            self.assertEqual(r, rb)
+        self.assertEqual(info["outcome"], "landed")
+        self.assertGreater(info["impact_m_s"], 0.)
+        self.assertAlmostEqual(rb - r, IMPACT_WEIGHT * info["impact_m_s"])
+        # The residual scale multiplies the policy action before it is added to PD.
+        half, full = make_eval_env(("residual",), 0.15), make_eval_env(("residual",), 0.3)
+        a, _ = half.reset(seed=1000)
+        full.reset(seed=1000)
+        a1, *_ = half.step(np.ones(5))
+        b1, *_ = full.step(np.full(5, 0.5))
+        np.testing.assert_allclose(a1, b1, rtol=1e-5, atol=1e-6)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,9 @@ import numpy as np
 
 from .model import GRAVITY, MAX_ANGLE, MAX_THRUST, SIDE_GAIN, euler
 
+# m above rest height. Below it LandingPD returns neutral vanes and throttle -1 (EDF off).
+TOUCHDOWN_HEIGHT = 0.003
+
 
 class LandingPD:
     def __init__(self, airframe):
@@ -16,7 +19,7 @@ class LandingPD:
         position, velocity = obs[:3], obs[3:6]
         roll, pitch, yaw = euler(obs[6:10])
         height = position[2] - body.rest_height
-        if height < 0.003:
+        if height < TOUCHDOWN_HEIGHT:
             return np.array([0, 0, 0, 0, -1], dtype=np.float32)
         descent = -np.clip(0.13 + 0.7 * height, 0.13, 0.38)
         accel_z = 4. * (descent - velocity[2])
