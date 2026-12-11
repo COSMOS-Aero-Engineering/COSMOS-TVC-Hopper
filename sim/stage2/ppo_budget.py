@@ -20,6 +20,11 @@ impact (#438) is a training-only reward term: a landed episode loses IMPACT_WEIG
 largest pad-contact descent speed in the episode (the same value evaluate reports). --residual-scale
 changes RESIDUAL_SCALE for residual and is refused without residual; the value is stored in the
 checkpoint .json and evaluate uses it.
+
+widestart (#446) is a training-only start range: every training reset draws the start height from
+WIDE_HEIGHT and roll, pitch and yaw from +-WIDE_TILT (LandingEnv.reset options) instead of the
+LandingEnv defaults. Evaluation keeps its own --height and --tilt. It cannot be combined with
+curriculum, which sets the start height itself.
 """
 import argparse
 import json
@@ -39,7 +44,7 @@ CONDITIONS = ("raw", "vecnorm")
 # Training-only reward variants. LandingEnv itself is unchanged; evaluation counts outcomes only.
 REWARDS = ("env", "timeout10")
 # Learning aids (#413). residual and timeobs change the policy interface, so evaluation wraps them too.
-METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm", "cutoff", "impact")
+METHODS = ("shaped", "curriculum", "residual", "timeobs", "timeterm", "cutoff", "impact", "widestart")
 INTERFACE_METHODS = ("residual", "timeobs", "cutoff")
 # cutoff (#437): LandingPD's 3 mm throttle cut only, applied outside the policy. Vanes are not zeroed.
 CUTOFF_HEIGHT = TOUCHDOWN_HEIGHT
@@ -54,6 +59,10 @@ RESIDUAL_SCALE = 0.3
 # impact: reward lost per m/s of touchdown descent speed in a landed episode. 10 makes the hard-contact
 # limit 0.45 m/s cost 4.5, a little under half of the +10 landing reward.
 IMPACT_WEIGHT = 10.
+# widestart (#446): the default start range (0.45-0.65 m, +-0.055 rad) joined with the #445 out-of-range
+# evaluation range (0.65-1.0 m, +-0.11 rad), so every #445 evaluation condition is inside it.
+WIDE_HEIGHT = (0.45, 1.0)
+WIDE_TILT = 0.11
 
 
 class TimeoutAsFailure(gym.Wrapper):
@@ -189,6 +198,14 @@ class ImpactPenalty(gym.Wrapper):
         return obs, reward, terminated, truncated, info
 
 
+class WideStart(gym.Wrapper):
+    """widestart: training resets use the WIDE_HEIGHT and WIDE_TILT start range unless options set their own."""
+
+    def reset(self, *, seed=None, options=None):
+        options = {"height": WIDE_HEIGHT, "tilt": WIDE_TILT, **(options or {})}
+        return self.env.reset(seed=seed, options=options)
+
+
 class TimeoutTerminates(gym.Wrapper):
     """timeterm: a time-limit stop is reported as terminated, so SB3 does not bootstrap V(s')."""
 
@@ -219,16 +236,21 @@ class ElapsedTime(gym.Wrapper):
 
 
 def make_env(reward="env", methods=(), n_envs=1, ramp_steps=400_000, residual_scale=RESIDUAL_SCALE):
-    """Training env. Wrapper order, inner to outer: curriculum, timeout10, impact, residual, cutoff, shaped,
+    """Training env. Wrapper order, inner to outer: widestart, curriculum, timeout10, impact, residual, cutoff, shaped,
     timeterm, timeobs. timeout10 sits inside timeterm so it still sees the truncation."""
     if "shaped" in methods and "timeterm" in methods:
         # timeterm would turn the truncated step into a terminal one while shaped keeps phi(s'),
         # which breaks the invariance argument of shaped.
         raise ValueError("shaped and timeterm cannot be combined.")
+    if "widestart" in methods and "curriculum" in methods:
+        # curriculum overwrites the start height after reset, so widestart would only widen the tilt.
+        raise ValueError("widestart and curriculum cannot be combined.")
     if "residual" not in methods and residual_scale != RESIDUAL_SCALE:
         # The scale would change nothing but still be saved in the checkpoint .json.
         raise ValueError("residual_scale needs the residual method.")
     env = LandingEnv()
+    if "widestart" in methods:
+        env = WideStart(env)
     if "curriculum" in methods:
         env = HeightCurriculum(env, n_envs, ramp_steps)
     if reward == "timeout10":

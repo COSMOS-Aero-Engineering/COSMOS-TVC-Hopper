@@ -2,9 +2,11 @@
 
 | 파일 | 내용 |
 |---|---|
+| [구매 대장과 통합 시험](hopper-integration.md) | 11/08 실물 재고 기준, 규격·수량·구매 후보·검증 순서 |
 | [`STATUS.md`](STATUS.md) | 현재 상태(된 것, 막혀 있는 것). `AGENTS.md`에서 옮김(#38) |
 | [`TIMELINE.md`](TIMELINE.md) | **⭐ 여기부터** — 간트차트로 한 장에 보는 전체 타임라인. 한 것/남은 것, 현재 병목 3개. 상세는 아래 문서들로 링크만 |
 | [`countdown-1122.md`](countdown-1122.md) | 11/22 발표까지 주별 역산 일정, 축소 경로로 바꾸는 기준과 판정 날짜, 발표 최소 결과물(#258, 검토 전 초안) |
+| [`first-power-procedure.md`](first-power-procedure.md) | 첫 전원 시험 절차서 P1-P8, 역할, 킬 2중 확인, 시험별 단계(#398, 초안) |
 | [`m1-stand-draft.md`](m1-stand-draft.md) | 구속 스탠드(M1) 요구 조건, 계산, 구성 제안, 부품 목록(#256, 초안) |
 | [`presentation-plan.md`](presentation-plan.md) | 11/22 발표 구성안: 순서, 결과별 출처 표, 한계, 영상 목록(#399, 초안) |
 | [`week-01-kickoff.md`](week-01-kickoff.md) | **Week 1–2 마스터** — 타임라인, 부장이 준비할 모든 것, 필요 부품 전체 리스트, 금/토 세션 진행, 리더십 |

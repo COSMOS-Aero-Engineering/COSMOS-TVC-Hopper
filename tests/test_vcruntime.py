@@ -1,6 +1,6 @@
 """tasks.py의 Windows VC++ 런타임 확인(#108) 단위 검사.
 
-    python -m unittest test_vcruntime    `python tasks.py check`가 같이 돌린다(작업 이름 vcruntime)
+    python -m unittest tests.test_vcruntime    `python tasks.py check`가 같이 돌린다(작업 이름 vcruntime)
 
 실제 확인은 Windows에서만 돈다. CI는 Linux라서 그 경로를 한 번도 지나지 않는다. 그래서 여기서
 DLL 로더(ctypes.WinDLL)와 자식 프로세스 응답을 가짜로 바꿔 검사 코드와 판정을 돌린다.
@@ -223,8 +223,9 @@ class Wiring(unittest.TestCase):
 
     def test_torch_tasks_are_marked(self):
         # torch를 불러오는 작업: smoke와 train은 stable_baselines3, conncheck는 torch를 직접 불러온다.
+        # parity(#408)는 SB3로 모델을 읽고 export_actor.py가 torch를 쓴다.
         marked = {name for name, task in tasks.TASKS.items() if task.needs_torch}
-        self.assertEqual(marked, {"smoke", "conncheck", "train"})
+        self.assertEqual(marked, {"smoke", "conncheck", "train", "parity"})
 
     def ensure_env(self, name):
         order = mock.Mock()

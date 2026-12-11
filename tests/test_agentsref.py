@@ -1,6 +1,6 @@
 """tasks.py의 agentsref 검사(#183) 단위 검사. 없는 AGENTS.md 절 이름을 실제로 찾는지 본다.
 
-    python -m unittest test_agentsref    `python tasks.py check`가 같이 돌린다(작업 이름 agentsref)
+    python -m unittest tests.test_agentsref    `python tasks.py check`가 같이 돌린다(작업 이름 agentsref)
 
 검사기가 고장 나면 아무 참조도 못 찾고 조용히 통과한다. 그래서 걸려야 하는 예와 걸리면 안 되는
 예를 여기에 둔다. 이 파일은 없는 절 이름을 일부러 담으므로 agentsref 검사 대상에서 뺐다
@@ -172,7 +172,7 @@ class ScanAgentsRefs(unittest.TestCase):
             "AGENTS.md": AGENTS_TEXT + "\n아래 §교훈.\n위 §없는절1.\n",
             "docs/a.md": "x\n`AGENTS.md` §작업 순서\n`AGENTS.md` §없는절2\n",
             "tool.py": "# AGENTS.md §핵심 규칙 3\n",
-            "test_agentsref.py": "# AGENTS.md §없는절3\n",
+            "tests/test_agentsref.py": "# AGENTS.md §없는절3\n",
             "notes.pdf": "AGENTS.md §없는절4\n",
         })
         names, count, hits = tasks.scan_agents_refs(root, tasks.AGENTS_REF_SCAN)
