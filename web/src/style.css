@@ -36,7 +36,8 @@ footer { border-top: 1px solid var(--line); border-bottom: 0; }
 #status { color: var(--muted); }
 .file input { margin-left: 4px; }
 main { flex: 1; display: flex; min-height: 0; }
-#view { flex: 1; min-width: 0; }
+#view { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+#view canvas { display: block; }
 #readout {
   width: 180px;
   padding: 12px 16px;
@@ -56,3 +57,9 @@ button:focus-visible { outline: 3px solid #8659be; outline-offset: 3px; }
   main { flex-direction: column; }
   #readout { width: auto; border-left: 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 12px; }
 }
+
+/* 로그 요약 표 (#304) */
+#summary { padding: 4px 12px; border-top: 1px solid var(--line); font-size: 12px; overflow-x: auto; }
+#summary table { border-collapse: collapse; }
+#summary th, #summary td { padding: 2px 8px; text-align: right; white-space: nowrap; }
+#summary th:nth-child(-n+2), #summary td:nth-child(-n+2) { text-align: left; }
