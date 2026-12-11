@@ -491,15 +491,19 @@ class PpoBudgetTest(unittest.TestCase):
         from .ppo_budget import WIDE_HEIGHT, WIDE_TILT, make_env, make_eval_env
         wide, plain = make_env("env", ("widestart",)), make_env("env")
         rest = wide.unwrapped.airframe.rest_height
-        heights = []
+        heights, tilts = [], []
         for seed in range(200):
             o, _ = wide.reset(seed=seed)
             heights.append(o[2] - rest)
             angles = np.zeros(3)
             mujoco.mju_quat2Vel(angles, wide.unwrapped.data.qpos[3:7], 1.)
-            self.assertLess(np.abs(angles).max(), WIDE_TILT * np.sqrt(3) + 1e-9)
+            tilts.append(np.abs(angles).max())
+            self.assertLess(tilts[-1], WIDE_TILT * np.sqrt(3) + 1e-9)
         self.assertTrue(WIDE_HEIGHT[0] <= min(heights) and max(heights) <= WIDE_HEIGHT[1])
-        self.assertGreater(max(heights), 0.65)  # reaches past the default range
+        # Both reach past the default range (0.65 m, 0.055 rad), and the range covers the #445 conditions.
+        self.assertGreater(max(heights), 0.65)
+        self.assertGreater(max(tilts), 0.055 * np.sqrt(3))
+        self.assertEqual((WIDE_HEIGHT, WIDE_TILT), ((0.45, 1.0), 0.11))
         # Same seed and the same LandingEnv options give the same start as the plain env.
         a, _ = wide.reset(seed=7)
         b, _ = plain.reset(seed=7, options={"height": WIDE_HEIGHT, "tilt": WIDE_TILT})
