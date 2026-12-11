@@ -26,7 +26,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from hopper_aviary import HopperAttitudeEnv  # noqa: E402
+from hopper_aviary import OBS_NAMES, HopperAttitudeEnv, state_from_obs  # noqa: E402
 from pd_gate import pd  # noqa: E402
 
 MODEL = HERE / "hopper_attitude_ppo_230.zip"
@@ -53,7 +53,7 @@ def run(act, n_seeds, options=None, cg_zero=False, dr_off=False):
             acts.append(a)
             if terminated or truncated:
                 break
-        x, a = np.asarray(xs, dtype=float), np.asarray(acts, dtype=float)
+        x, a = np.asarray([state_from_obs(o) for o in xs]), np.asarray(acts, dtype=float)
         t0 = max(1, int(len(x) * TAIL))
         tail, a_tail = x[t0:], a[t0 - 1:]   # x[k]는 행동 a[k-1] 뒤의 관측이다
         tilt = np.hypot(tail[:, 0], tail[:, 1])
@@ -125,8 +125,9 @@ def main():
     print(f"PD 학습 분포 마지막 구간 보상 항(스텝 평균): 자세 {r['cost_att'].mean():.2e}, "
           f"행동 {r['cost_act'].mean():.2e}")
 
-    zero = np.zeros(7, dtype=np.float32)
-    zero[6] = 1.0   # 수평, 정지, 스로틀 1.0
+    zero = np.zeros(len(OBS_NAMES), dtype=np.float32)
+    zero[OBS_NAMES.index("cos_psi")] = 1.0    # psi = 0 (#347)
+    zero[OBS_NAMES.index("throttle")] = 1.0   # 수평, 정지, 스로틀 1.0
     print(f"\nPPO 행동(관측이 수평·정지일 때) a1-a4: {', '.join(f'{v:.3f}' for v in ppo(zero)[:4])}")
     return 0
 

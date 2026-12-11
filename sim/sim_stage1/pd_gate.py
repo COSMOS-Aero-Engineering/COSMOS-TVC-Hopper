@@ -2,7 +2,7 @@
 RL 학습 전 합격 기준(#27): 도메인 랜덤화를 켠 상태에서 PD 기준 제어기가 안정화하는가.
 
 실행: python pd_gate.py                       PD만 평가, 기준 미달이면 exit 1
-      python pd_gate.py --model hopper_attitude_ppo.zip   같은 평가 seed로 PPO도 평가
+      python pd_gate.py --model hopper_attitude_ppo_230.zip   같은 평가 seed로 PPO도 평가
 
 합격: 평가 seed 0~199에서 PD(kp=8, kd=2)의 넘어짐 ≤ 5%, 최종 기울기 중앙값 ≤ 5°.
 베인 측력 상한(축당 ≤ Ft·sin(alpha_max))은 HopperAttitudeEnv 생성 시 vane_lift_gain()이 검사한다.
@@ -16,7 +16,7 @@ import sys
 
 import numpy as np
 
-from hopper_aviary import N_STATE, HopperAttitudeEnv
+from hopper_aviary import N_STATE, HopperAttitudeEnv, state_from_obs
 
 EVAL_SEEDS = range(200)
 MAX_CRASH = 0.05
@@ -24,7 +24,7 @@ MAX_MEDIAN_TILT_DEG = 5.0
 
 
 def pd(obs, kp=8.0, kd=2.0):
-    phi, theta, psi, wx, wy, wz = obs[:N_STATE]   # obs[6]은 제한 뒤 스로틀(#186). PD는 쓰지 않는다
+    phi, theta, psi, wx, wy, wz = state_from_obs(obs)[:N_STATE]   # obs[7]은 제한 뒤 스로틀(#186, #347). PD는 쓰지 않는다
     ux = np.clip(-kp * phi - kd * wx, -1, 1)   # tau_x = (F1+F3)*l
     uy = np.clip(kp * theta + kd * wy, -1, 1)  # tau_y = -(F2+F4)*l
     return np.array([ux, uy, ux, uy, 1.0], dtype=np.float32)
@@ -47,7 +47,7 @@ def evaluate(policy, seeds=EVAL_SEEDS):
         returns.append(ret)
         lengths.append(t)
         crashes.append(term)
-        tilts.append(np.degrees(np.hypot(obs[0], obs[1])))
+        tilts.append(np.degrees(np.hypot(state_from_obs(obs)[0], state_from_obs(obs)[1])))
     return {
         "return": float(np.mean(returns)),
         "length": float(np.mean(lengths)),
