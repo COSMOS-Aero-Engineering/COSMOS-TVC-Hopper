@@ -10,7 +10,9 @@ import contextlib
 import io
 import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import tasks
@@ -97,6 +99,55 @@ class ParityWithCompiler(unittest.TestCase):
                          [["python", "test_normalization.py"],
                           ["python", "check_parity.py", "--cxx", "/x/g++"]])
         self.assertTrue(all(c.kwargs["cwd"] == tasks.DEPLOY for c in uv_run.call_args_list))
+
+    def test_normalization_test_gets_the_chosen_compiler(self):
+        seen = []
+
+        def record(args, cwd=None):
+            seen.append((args[1], os.environ.get(tasks.PARITY_CXX_ENV)))
+        with mock.patch.object(tasks, "find_host_cxx", return_value="/x/g++"), \
+                mock.patch.object(tasks, "run"), \
+                mock.patch.object(tasks, "uv_run", side_effect=record), \
+                mock.patch.dict(os.environ, {}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop(tasks.PARITY_CXX_ENV, None)
+            tasks.task_parity()
+            self.assertNotIn(tasks.PARITY_CXX_ENV, os.environ)
+        self.assertEqual(seen[0], ("test_normalization.py", "/x/g++"))
+
+
+class ParityCache(unittest.TestCase):
+    """캐시가 맞아도 결과물 헤더가 통과 뒤에 바뀌었으면 다시 돈다(#408 교차 리뷰)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for target, value in (("ROOT", self.root), ("CACHE_DIR", self.root / ".cache")):
+            patcher = mock.patch.object(tasks, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.header = self.root / tasks.TASKS["parity"].outputs[0]
+        self.header.parent.mkdir(parents=True)
+
+    def test_hit_only_while_header_is_unchanged(self):
+        self.header.write_text("passed", encoding="ascii")
+        tasks.cache_write("parity", "k")
+        self.assertTrue(tasks.cache_hit("parity", "k"))
+        self.header.write_text("episodes 2", encoding="ascii")
+        self.assertFalse(tasks.cache_hit("parity", "k"))
+        self.header.unlink()
+        self.assertFalse(tasks.cache_hit("parity", "k"))
+
+    def test_old_record_without_digests_is_a_miss(self):
+        self.header.write_text("passed", encoding="ascii")
+        (tasks.CACHE_DIR / "parity").mkdir(parents=True)
+        (tasks.CACHE_DIR / "parity" / "k").write_text('{"at": "x"}', encoding="utf-8")
+        self.assertFalse(tasks.cache_hit("parity", "k"))
+
+    def test_task_without_outputs_still_hits(self):
+        tasks.cache_write("compile", "k")
+        self.assertTrue(tasks.cache_hit("compile", "k"))
 
 
 class ParityWiring(unittest.TestCase):

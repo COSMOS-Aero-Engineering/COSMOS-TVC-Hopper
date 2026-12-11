@@ -414,12 +414,28 @@ def resolve_key(name, memo, stack=()):
 CACHE_KEEP = 16
 
 
+def output_digests(name):
+    """작업 결과물의 내용 해시. 없는 결과물은 None이다."""
+    return {out: _digest(ROOT / out) if (ROOT / out).is_file() else None for out in TASKS[name].outputs}
+
+
 def cache_hit(name, key):
-    if not (CACHE_DIR / name / key).exists():
+    record = CACHE_DIR / name / key
+    if not record.exists():
         return False
+    outputs = TASKS[name].outputs
+    if not outputs:
+        return True
     # 결과물을 만드는 작업은 그 결과물이 실제로 있어야 "이미 했다"고 말할 수 있다.
     # (예: deck의 pptx를 지운 뒤 다시 돌리면 입력은 그대로라 캐시가 맞지만, 파일은 없다.)
-    return all((ROOT / out).exists() for out in TASKS[name].outputs)
+    # 결과물이 있어도 통과한 뒤 다른 명령이 덮어썼으면 다시 만든다. 예: check_parity.py를
+    # --episodes 2로 따로 돌리면 policy_bench의 actor_data.h가 바뀐다(#408 교차 리뷰).
+    try:
+        saved = json.loads(record.read_text(encoding="utf-8")).get("outputs")
+    except (OSError, ValueError):
+        return False
+    current = output_digests(name)
+    return None not in current.values() and saved == current
 
 
 def cache_write(name, key):
@@ -431,7 +447,8 @@ def cache_write(name, key):
     if not gitignore.exists():
         gitignore.write_text("*\n", encoding="utf-8")
     (slot / key).write_text(
-        json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False),
+        json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "outputs": output_digests(name)},
+                   ensure_ascii=False),
         encoding="utf-8",
     )
     stale = sorted(slot.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)[CACHE_KEEP:]
@@ -850,6 +867,8 @@ def task_cad():
 # 그 스크립트는 SB3 같은 무거운 import 뒤에 컴파일러를 찾는다. 여기서는 그 전에 있는지만 본다.
 HOST_CXX_NAMES = ("c++", "g++", "clang++", "cl")
 DEPLOY = SIM / "deployment"
+# test_normalization.py가 이 환경 변수의 컴파일러를 쓴다. 비어 있으면 PATH에서 찾는다.
+PARITY_CXX_ENV = "COSMOS_PARITY_CXX"
 PARITY_HEADER = ROOT / "firmware" / "cosmos" / "policy_bench" / "include" / "actor_data.h"
 CXX_HOW = (
     "Windows: Visual Studio Build Tools의 'x64 Native Tools Command Prompt'에서 실행한다(cl이 PATH에 잡힌다).\n"
@@ -907,7 +926,17 @@ def task_parity():
               f"     설치: {CXX_HOW}")
         return SKIPPED
     print(f"호스트 C++ 컴파일러: {cxx}")
-    uv_run(["python", "test_normalization.py"], cwd=DEPLOY)
+    # 정규화 검사도 위에서 고른 컴파일러를 쓴다. 안 그러면 --version이 실패해서 거른 c++를
+    # 그 검사가 PATH에서 다시 고른다(#408 교차 리뷰).
+    previous = os.environ.get(PARITY_CXX_ENV)
+    os.environ[PARITY_CXX_ENV] = cxx
+    try:
+        uv_run(["python", "test_normalization.py"], cwd=DEPLOY)
+    finally:
+        if previous is None:
+            os.environ.pop(PARITY_CXX_ENV, None)
+        else:
+            os.environ[PARITY_CXX_ENV] = previous
     uv_run(["python", "check_parity.py", "--cxx", cxx], cwd=DEPLOY)
 
 
