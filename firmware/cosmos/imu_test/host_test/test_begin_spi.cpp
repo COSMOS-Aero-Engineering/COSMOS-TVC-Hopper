@@ -6,7 +6,7 @@
 //   2. 마지막 응답이 다른 보고(명령 응답 0xF1)다       -> false (중괄호 누락 결함이 있으면 true)
 //   3. 마지막 패킷을 받지 못한다(INT가 HIGH로 남는다) -> false
 //   4. 첫 바이트가 0xF8이지만 자이로 채널(5)의 패킷이다 -> false
-//   5. 제어 채널이지만 0xF8 한 바이트뿐이다(제품 ID 응답은 16바이트) -> false
+//   5. 제어 채널이지만 0xF8 한 바이트뿐이다(아래 디버그 출력이 읽는 14바이트보다 짧다) -> false
 //
 // 빌드와 실행: python tasks.py bno080 (또는 아래 한 줄)
 //   c++ -std=c++17 -DARDUINO=100 -I firmware/cosmos/imu_test/host_test \

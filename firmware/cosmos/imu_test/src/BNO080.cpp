@@ -140,11 +140,12 @@ boolean BNO080::beginSPI(uint32_t spiPortSpeed, SPIClass &spiPort)
 	waitForSPI();
 	if (receivePacket() == true)
 	{
-		//COSMOS #297: accept only a full Product ID Response (SH-2 report 0xF8, 16 bytes)
-		//on the control channel. A first byte of 0xF8 alone can be data from another report.
+		//COSMOS #297: accept only a Product ID Response (report 0xF8) on the control channel
+		//that holds the 14 bytes read below (shtpData[0..13]). A first byte of 0xF8 alone can be
+		//data from another report.
 		uint16_t dataLength = ((((uint16_t)shtpHeader[1]) << 8) | ((uint16_t)shtpHeader[0])) & 0x7FFF;
 		dataLength = (dataLength >= 4) ? (uint16_t)(dataLength - 4) : 0;
-		if (shtpHeader[2] == CHANNEL_CONTROL && dataLength >= 16 && shtpData[0] == SHTP_REPORT_PRODUCT_ID_RESPONSE)
+		if (shtpHeader[2] == CHANNEL_CONTROL && dataLength >= 14 && shtpData[0] == SHTP_REPORT_PRODUCT_ID_RESPONSE)
 		{
 			if (_printDebug == true)
 			{

@@ -15,7 +15,7 @@
 
 폴더 6개가 각각 독립된 PlatformIO 프로젝트다. CI(`.github/workflows/ci.yml`의 firmware job)는 `policy_bench`를 뺀
 다섯 프로젝트를 `pio run`으로 빌드한다. `policy_bench`는 Git에서 제외한 생성 헤더가 있어야 빌드된다(CI 적용은 #408). `servo_bench`는 Teensy 코어에 들어 있는 Servo 라이브러리를 쓰므로 복사한 드라이버가 없다. 복사한 드라이버 파일은 `firmware/reference/SingleRotorUAV/src/`의 같은 이름
-파일과 내용이 같다(2026-10-18 `diff`로 확인). 예외: `imu_test/src/BNO080.cpp`는 `beginSPI()`의 중괄호 누락을 고치고 제품 ID 응답의 채널(제어 채널)과 길이(16바이트 이상)도 확인해서 원본과 다르다(#297). 고친 동작은 `python tasks.py bno080`이 PC에서 검사한다(`imu_test/host_test/`). I2C만 쓰는 `imu_test_i2c`의 사본은 `beginSPI()`를 부르지 않아서 원본 그대로 둔다.
+파일과 내용이 같다(2026-10-18 `diff`로 확인). 예외: `imu_test/src/BNO080.cpp`는 `beginSPI()`의 중괄호 누락을 고치고 제품 ID 응답의 채널(제어 채널)과 길이(드라이버가 읽는 14바이트 이상)도 확인해서 원본과 다르다(#297). 고친 동작은 `python tasks.py bno080`이 PC에서 검사한다(`imu_test/host_test/`). I2C만 쓰는 `imu_test_i2c`의 사본은 `beginSPI()`를 부르지 않아서 원본 그대로 둔다.
 
 | 폴더 | 내용 | 복사한 드라이버 | 대응 실험 |
 |---|---|---|---|
