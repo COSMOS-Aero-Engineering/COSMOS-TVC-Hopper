@@ -7,6 +7,7 @@ body:
       value: |
         이 이슈는 `ste-ko` 스킬(`.claude/skills/ste-ko/SKILL.md`)을 불러온 뒤 쓴다. 제목 태그는 `cad`/`fw`/`sim`/`web`/`kicad`/`data`/`docs`/`infra` 중 하나다.
         작업 순서는 `AGENTS.md` §작업 순서를 따른다. 팀별 PRD는 이 양식 대신 `AGENTS.md` §일하는 방식의 PRD 형식으로 쓴다.
+        배선·납땜·조립·실측처럼 실물을 다루는 이슈를 AI에게 붙여 넣으면, AI는 `AGENTS.md` §부원이 AI에게 자기 과제를 물을 때의 5번 규칙대로 한 단계씩, 단계마다 그림 한 장으로 안내한다. 실물 사진과 가진 부품 목록을 같이 주면 안내가 정확해진다.
   - type: input
     id: parent-prd
     attributes:

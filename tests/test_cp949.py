@@ -1,6 +1,6 @@
 """tasks.py의 cp949 검사(#171) 단위 검사. 검사기가 걸러야 할 출력 문자열을 실제로 거르는지 본다.
 
-    python -m unittest test_cp949    `python tasks.py check`가 같이 돌린다(작업 이름 cp949)
+    python -m unittest tests.test_cp949    `python tasks.py check`가 같이 돌린다(작업 이름 cp949)
 
 검사기가 고장 나면 아무것도 못 찾고 조용히 통과한다. 그래서 걸려야 하는 예와 걸리면 안 되는
 예를 여기에 둔다. 이 파일도 cp949 검사 대상이다. 그래서 cp949에 없는 글자는 `\\u2014` 처럼

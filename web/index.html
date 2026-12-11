@@ -14,7 +14,15 @@
       <select id="sample" aria-label="예제 CSV">
         <option value="">예제 선택</option>
         <option value="samples/sim-pd-nodr-s0.csv">시뮬레이션 PD (랜덤화 끔, seed 0)</option>
+        <option value="samples/stage2-pd-s1000.csv">Stage 2 착륙 PD (seed 1000)</option>
+        <option value="samples/stage2-ppo-residual-s1000.csv">Stage 2 착륙 PPO residual (seed 1000)</option>
         <option value="samples/axis-test.csv">축 변환 확인용</option>
+      </select>
+      <label class="file">비교 CSV <input id="other-file" type="file" accept=".csv" /></label>
+      <select id="other-sample" aria-label="비교 예제 CSV">
+        <option value="">비교 예제</option>
+        <option value="samples/stage2-pd-s1000.csv">Stage 2 착륙 PD (seed 1000)</option>
+        <option value="samples/stage2-ppo-residual-s1000.csv">Stage 2 착륙 PPO residual (seed 1000)</option>
       </select>
       <button id="camera-default" type="button" aria-pressed="true">기본 시점</button>
       <button id="camera-below" type="button" aria-pressed="false">베인 아래에서 보기</button>
@@ -30,6 +38,13 @@
         <div>Pitch θ <b id="theta">-</b>°</div>
         <div>Yaw ψ <b id="psi">-</b>°</div>
         <div>throttle <b id="throttle">-</b></div>
+        <div>CG 위치 <b id="pos">-</b> mm</div>
+        <section aria-label="비교 로그">
+          <h2>비교 (반투명)</h2>
+          <div><b id="other-name">-</b></div>
+          <div>t <b id="other-t">-</b> ms</div>
+          <div>CG 위치 <b id="other-pos">-</b> mm</div>
+        </section>
         <section aria-label="베인 번호와 정규화 서보값">
           <h2>베인 · 서보값</h2>
           <p class="hint">기체 기준 방향 · 정규화 값</p>
@@ -40,6 +55,13 @@
         </section>
       </aside>
     </main>
+    <section id="summary" aria-label="로그 요약">
+      <table>
+        <thead><tr><th>구분</th><th>파일</th><th>끝 시각(ms)</th><th>최대 기울기(°)</th><th>비행 중 최대 하강 속도(m/s)</th><th>마지막 CG 높이(m)</th><th>최대 수평 거리(mm)</th></tr></thead>
+        <tbody id="summary-body"></tbody>
+      </table>
+      <span id="common"></span>
+    </section>
     <footer>
       <button id="play" disabled>재생</button>
       <input id="seek" type="range" min="0" max="0" value="0" disabled aria-label="시간" />

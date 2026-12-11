@@ -1,6 +1,6 @@
 """tasks.py의 userpath 검사(#96) 단위 검사. 검사기가 걸러야 할 경로를 실제로 거르는지 본다.
 
-    python -m unittest test_userpath    `python tasks.py check`가 같이 돌린다(작업 이름 userpath)
+    python -m unittest tests.test_userpath    `python tasks.py check`가 같이 돌린다(작업 이름 userpath)
 
 검사기가 고장 나면 아무것도 못 찾고 조용히 통과한다. 그래서 걸려야 하는 예와 걸리면 안 되는
 예를 여기에 둔다. 이 파일은 kicad/_tools 밖에 있어서 userpath 검사 대상이 아니다.

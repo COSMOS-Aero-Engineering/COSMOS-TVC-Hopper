@@ -78,7 +78,7 @@ ROOT = Path(__file__).resolve().parent
 SIM = ROOT / "sim"
 STAGE1 = SIM / "sim_stage1"
 CONNECTOME = SIM / "connectome"
-DECK = ROOT / "docs" / "presentation"
+DECK = ROOT / "docs" / "outreach"
 VENV = ROOT / ".venv"
 CACHE_DIR = ROOT / ".cosmos-cache"
 
@@ -280,7 +280,7 @@ def ensure_vc_runtime(windows=None):
 
     Windows가 아니면 아무것도 하지 않는다. 검사 자체를 하지 못하면 경고만 하고 진행한다.
     검사 코드가 틀려서 멀쩡한 PC를 막는 것보다, torch가 원래 오류를 내게 두는 편이 낫다.
-    windows는 단위 검사(test_vcruntime.py)가 Linux에서 Windows 경로를 돌릴 때만 준다.
+    windows는 단위 검사(tests/test_vcruntime.py)가 Linux에서 Windows 경로를 돌릴 때만 준다.
     """
     if windows is None:
         windows = os.name == "nt"
@@ -322,7 +322,7 @@ def glob_inputs(root, pattern):
     root.glob("**/*.md")는 .venv의 파일 약 1만 8천 개 사이를 전부 돈다. 그 결과는 collect_inputs()가
     SKIP_DIRS로 버리지만, 도는 데만 패턴 하나에 약 0.17초가 든다(2026-10-19 서버 측정, #183).
     그래서 이 형식만 os.walk로 돌면서 SKIP_DIRS를 건너뛴다. 결과는 root.glob()에서 SKIP_DIRS 안의
-    경로를 뺀 것과 같다(test_agentsref.py가 비교한다). 다른 형식은 root.glob()을 그대로 쓴다.
+    경로를 뺀 것과 같다(tests/test_agentsref.py가 비교한다). 다른 형식은 root.glob()을 그대로 쓴다.
     fnmatch.filter()는 root.glob()처럼 Windows에서만 대소문자를 가리지 않는다.
     """
     head, sep, name = pattern.partition("/")
@@ -341,7 +341,7 @@ def collect_inputs(patterns, root=None):
     tasks.py 자신은 항상 포함한다 — 무엇을 실행할지가 여기 적혀 있으므로, 이 파일이
     바뀌면 모든 캐시가 무효가 되는 게 맞다.
 
-    root는 단위 검사가 임시 폴더를 저장소 대신 줄 때만 쓴다(test_userpath.py). 기본은 ROOT.
+    root는 단위 검사가 임시 폴더를 저장소 대신 줄 때만 쓴다(tests/test_userpath.py). 기본은 ROOT.
     """
     root = ROOT if root is None else root
     found = set()
@@ -533,9 +533,11 @@ def task_stage2():
 
 def task_sanity():
     """환경을 20스텝 돌려 보고, reset(options=...)의 단위 검사(test_reset_options.py, #276)와
-    PPO 행동 구조·종료 비용의 단위 검사(test_policy_io.py, #230), PID 기준 제어기의 단위 검사(test_pid.py, #349)를 돌린다."""
+    PPO 행동 구조·종료 비용의 단위 검사(test_policy_io.py, #230), PID 기준 제어기의 단위 검사(test_pid.py, #349),
+    실측 IMU 로그 계산기의 단위 검사(test_imu_log_metrics.py, #307)를 돌린다."""
     uv_run(["python", "sanity_check.py"], cwd=STAGE1)
-    uv_run(["python", "-m", "unittest", "-q", "test_reset_options", "test_policy_io", "test_pid"], cwd=STAGE1)
+    uv_run(["python", "-m", "unittest", "-q", "test_reset_options", "test_policy_io", "test_pid",
+            "test_imu_log_metrics"], cwd=STAGE1)
 
 
 def task_gate():
@@ -587,11 +589,11 @@ def task_skills():
 
 
 def task_shiptest():
-    """ship.py 단위 검사(test_ship.py, #109). gh·git을 부르지 않고 가짜 응답으로 돈다.
+    """ship.py 단위 검사(tests/test_ship.py, #109). gh·git을 부르지 않고 가짜 응답으로 돈다.
 
     .venv가 필요 없다. ship.py처럼 표준 라이브러리만 쓰므로 이 파이썬으로 바로 돌린다.
     """
-    run([sys.executable, "-m", "unittest", "test_ship"], cwd=ROOT)
+    run([sys.executable, "-m", "unittest", "tests.test_ship"], cwd=ROOT)
 
 
 def task_capture():
@@ -604,19 +606,19 @@ def task_capture():
 
 
 def task_vcruntime():
-    """Windows VC++ 런타임 확인(#108)의 단위 검사(test_vcruntime.py).
+    """Windows VC++ 런타임 확인(#108)의 단위 검사(tests/test_vcruntime.py).
 
     실제 확인은 Windows에서만 돌아서 CI(Linux)에서는 늘 건너뛴다. 그래서 검사 코드와 판정을
     가짜 DLL 로더와 가짜 응답으로 여기서 돌린다. 표준 라이브러리만 쓰므로 .venv가 필요 없다.
     """
-    run([sys.executable, "-m", "unittest", "test_vcruntime"], cwd=ROOT)
+    run([sys.executable, "-m", "unittest", "tests.test_vcruntime"], cwd=ROOT)
 
 
 # kicad/_tools 스크립트에 작성자 PC의 사용자 홈 폴더 경로가 다시 들어오면 다른 PC에서
 # FileNotFoundError로 죽는다(#67). userpath 작업이 이것을 막는다(#96).
 USER_PATH_SCAN = ["kicad/_tools/*.py"]
 # 이 정규식과 아래 주석에는 실제 경로 예시를 쓰지 않는다. tasks.py를 검사해도 자기 자신에
-# 걸리지 않게 하려는 것이다. 걸리는 예와 안 걸리는 예는 test_userpath.py에 있다.
+# 걸리지 않게 하려는 것이다. 걸리는 예와 안 걸리는 예는 tests/test_userpath.py에 있다.
 USER_PATH_RE = re.compile(
     # Windows 사용자 폴더: 드라이브 문자, 구분자(슬래시, 역슬래시, 문자열 안의 이중 역슬래시),
     # Users 폴더. 드라이브 문자는 전부 본다. 사용자 폴더를 다른 드라이브로 옮길 수 있다.
@@ -667,9 +669,9 @@ def task_userpath():
     """kicad/_tools/*.py에 사용자 홈 폴더 경로가 없는지 본다(#96).
 
     검사기가 고장 나서 아무것도 못 찾으면 이 작업은 조용히 통과한다. 그래서 검사기 자체의
-    단위 검사(test_userpath.py)를 먼저 돌린다.
+    단위 검사(tests/test_userpath.py)를 먼저 돌린다.
     """
-    run([sys.executable, "-m", "unittest", "-q", "test_userpath"], cwd=ROOT)
+    run([sys.executable, "-m", "unittest", "-q", "tests.test_userpath"], cwd=ROOT)
     files, hits = scan_user_paths(ROOT, USER_PATH_SCAN)
     if not files:
         # 폴더를 옮기거나 지우면 검사할 파일이 0개가 되고 검사가 늘 통과한다. 그렇게 두지 않는다.
@@ -803,9 +805,9 @@ def task_cad():
     않는다. CI(환경변수 CI가 있음)에서는 건너뛰지 않고 실패한다. CI가 OpenSCAD 설치 단계를
     잃으면 이 검사가 조용히 빠지기 때문이다. ci.yml의 sim job이 OpenSCAD를 설치한다.
 
-    검사기 자체의 단위 검사(test_cadcheck.py)를 먼저 돌린다.
+    검사기 자체의 단위 검사(tests/test_cadcheck.py)를 먼저 돌린다.
     """
-    run([sys.executable, "-m", "unittest", "-q", "test_cadcheck", "test_interference"], cwd=ROOT)
+    run([sys.executable, "-m", "unittest", "-q", "tests.test_cadcheck", "tests.test_interference"], cwd=ROOT)
     exe = find_openscad()
     if not exe:
         if os.environ.get("CI"):
@@ -853,12 +855,52 @@ def task_cad():
     print("발주 STL·31개 패키지 검사 통과")
 
 
+BNO080_DIR = ROOT / "firmware" / "cosmos" / "imu_test"
+BNO080_TEST = BNO080_DIR / "host_test" / "test_begin_spi.cpp"
+
+
+def find_cxx():
+    """호스트 C++ 컴파일러 경로. 없으면 None. Windows의 MSVC(cl)는 명령 형식이 달라서 찾지 않는다."""
+    for name in ("c++", "g++", "clang++"):
+        exe = shutil.which(name)
+        if exe:
+            return exe
+    return None
+
+
+def cxx_fingerprint():
+    exe = find_cxx()
+    if not exe:
+        return "none"
+    r = subprocess.run([exe, "--version"], capture_output=True, text=True, errors="replace")
+    return exe + " " + (r.stdout.splitlines() or [""])[0]
+
+
+def task_bno080():
+    """imu_test의 BNO080::beginSPI()가 제품 ID 응답일 때만 true인지 PC에서 검사한다(#297).
+
+    Teensy와 IMU 없이 BNO080.cpp를 가짜 Arduino·SPI(host_test/)와 함께 컴파일해서 돌린다.
+    C++ 컴파일러가 없는 PC에서는 건너뛴다. CI(환경변수 CI가 있음)에서는 건너뛰지 않고 실패한다.
+    """
+    exe = find_cxx()
+    if not exe:
+        if os.environ.get("CI"):
+            die("CI에서 C++ 컴파일러(c++, g++, clang++)를 찾지 못했다.")
+        print("[건너뜀] bno080 - C++ 컴파일러(c++, g++, clang++)를 찾지 못했다. CI는 이 검사를 돌린다.")
+        return SKIPPED
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / ("bno080_test.exe" if os.name == "nt" else "bno080_test")
+        run([exe, "-std=c++17", "-DARDUINO=100", "-I", str(BNO080_DIR / "host_test"),
+             str(BNO080_TEST), str(BNO080_DIR / "src" / "BNO080.cpp"), "-o", str(out)], cwd=ROOT)
+        run([str(out)], cwd=ROOT)
+
+
 # 한국어 Windows에서 출력을 파일이나 파이프로 돌리면 파이썬은 cp949로 쓴다. 출력 문자열에
 # em dash(U+2014)처럼 cp949에 없는 글자가 있으면 UnicodeEncodeError로 멈춘다(#137, #147, #170, #169).
 # CI는 Linux(UTF-8)에서 돌아서 이 결함을 보지 못한다. cp949 작업이 이것을 막는다(#171).
 # 범위는 부원 PC에서 돌 수 있는 저장소의 파이썬 파일이다. .agents/skills는 정본(.claude/skills)의
 # 복사본이라 뺀다. skills 작업이 두 폴더가 같은지 본다.
-CP949_SCAN = ["*.py", "sim/**/*.py", ".claude/skills/**/*.py", "kicad/_tools/*.py", "cad/**/*.py",
+CP949_SCAN = ["*.py", "tests/*.py", "sim/**/*.py", ".claude/skills/**/*.py", "kicad/_tools/*.py", "cad/**/*.py",
               "web/tools/*.py", "docs/learning/**/*.py", "docs/design/tools/*.py"]
 # 인자를 그대로 출력하는 호출. die는 tasks.py와 ship.py의 die()다. raise 뒤의 식도 본다.
 CP949_CALLS = {"print", "die", "sys.exit", "sys.stdout.write", "sys.stderr.write"}
@@ -913,10 +955,10 @@ def find_non_cp949(source, filename="<source>"):
 def task_cp949():
     """출력 문자열에 cp949에 없는 글자가 없는지 본다(#171).
 
-    userpath 작업과 같은 이유로 검사기의 단위 검사(test_cp949.py)를 먼저 돌린다.
+    userpath 작업과 같은 이유로 검사기의 단위 검사(tests/test_cp949.py)를 먼저 돌린다.
     찾은 글자는 그대로 출력하지 않고 U+2014 같은 코드로 쓴다. 이 출력도 cp949로 쓸 수 있어야 한다.
     """
-    run([sys.executable, "-m", "unittest", "-q", "test_cp949"], cwd=ROOT)
+    run([sys.executable, "-m", "unittest", "-q", "tests.test_cp949"], cwd=ROOT)
     files = [rel for rel, _ in collect_inputs(CP949_SCAN)]
     hits = []
     for rel in files:
@@ -948,7 +990,7 @@ def task_kicadver():
     실제 XML 넷리스트 fixture의 전체 핀 연결 회귀 검사도 함께 실행한다(#66).
     KiCad가 없어도 돈다. KiCad로 실제로 여는 확인은 kicad/README.md의 kicad-cli 명령으로 한다.
     """
-    run([sys.executable, "-m", "unittest", "-q", "test_kicad_version", "test_netlist"], cwd=ROOT)
+    run([sys.executable, "-m", "unittest", "-q", "tests.test_kicad_version", "tests.test_netlist"], cwd=ROOT)
 
 
 # 다른 문서가 글로 쓴 AGENTS.md 절 이름이 AGENTS.md 제목에 실제로 있는지 본다(#183).
@@ -960,7 +1002,7 @@ AGENTS_REF_SCAN = ["**/*.md", "**/*.py", "**/*.yml", "**/*.yaml", "**/*.toml", "
                    "**/*.html", "**/*.scad", "**/*.ino", "**/*.cpp", "**/*.h", "**/*.ps1",
                    "**/*.sh"]
 # 검사기 단위 검사 파일은 없는 절 이름을 일부러 담는다. 그래서 검사 대상에서 뺀다.
-AGENTS_REF_SKIP = {"test_agentsref.py"}
+AGENTS_REF_SKIP = {"tests/test_agentsref.py"}
 # 다른 문서의 참조 형식: AGENTS.md 또는 `AGENTS.md` 바로 뒤의 §. 저장소의 참조는 전부 이 형식이다.
 AGENTS_REF_RE = re.compile(r"AGENTS\.md`?[ \t]*§")
 # AGENTS.md 안의 참조 형식: 앞에 파일 이름 없이 쓴 §. "§0"이나 "§8.4"처럼 숫자로 시작하면
@@ -1086,9 +1128,9 @@ def scan_agents_refs(root, patterns):
 def task_agentsref():
     """다른 문서가 글로 쓴 AGENTS.md 절 이름이 AGENTS.md 제목에 있는지 본다(#183).
 
-    userpath 작업과 같은 이유로 검사기의 단위 검사(test_agentsref.py)를 먼저 돌린다.
+    userpath 작업과 같은 이유로 검사기의 단위 검사(tests/test_agentsref.py)를 먼저 돌린다.
     """
-    run([sys.executable, "-m", "unittest", "-q", "test_agentsref"], cwd=ROOT)
+    run([sys.executable, "-m", "unittest", "-q", "tests.test_agentsref"], cwd=ROOT)
     names, count, hits = scan_agents_refs(ROOT, AGENTS_REF_SCAN)
     if not count:
         # 참조 형식 정규식이 고장 나면 참조를 0건 찾고 늘 통과한다. 그렇게 두지 않는다.
@@ -1120,6 +1162,36 @@ TRAIN_OUT = SIM / "runs" / "train"
 def train_cmd():
     """task_train이 sim/sim_stage1에서 실행하는 명령. trainargs 작업도 이 명령에 --dry-run만 붙여 쓴다(#351)."""
     return ["python", "ppo_ablation.py", "train", *TRAIN_ARGS, "--out", str(TRAIN_OUT)]
+
+
+INTEGRATED = ROOT / "firmware" / "cosmos" / "integrated"
+
+
+def task_integrated():
+    """통합 무출력 제어 루프의 호스트 SIL 검사(#288, #184).
+
+    control.cpp와 CSV 작성기를 호스트 C++로 빌드해서 교체 정책 검사(policy_check)와 회귀 시나리오
+    (sil/check.py)를 돌린다. 그다음 Stage 1 환경과 폐루프로 seed 0 한 에피소드를 돌려서
+    sil/stage1.py와 Stage 1 인터페이스(env.state, info["throttle"] 등)가 맞는지 본다.
+    C++ 컴파일러가 없는 PC에서는 건너뛴다. CI(환경변수 CI가 있음)에서는 실패한다.
+    Teensy 이미지 빌드는 ci.yml firmware matrix의 integrated 항목이 한다.
+    """
+    cxx = next((shutil.which(n) for n in ("c++", "g++", "clang++") if shutil.which(n)), None)
+    if not cxx:
+        if os.environ.get("CI"):
+            die("CI에서 C++ 컴파일러(c++, g++, clang++)를 찾지 못했다.")
+        print("[건너뜀] integrated - C++ 컴파일러(c++, g++, clang++)를 찾지 못했다. CI는 이 검사를 돌린다.")
+        return SKIPPED
+    exe = ".exe" if os.name == "nt" else ""
+    flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror"]
+    with tempfile.TemporaryDirectory() as tmp:
+        sil = Path(tmp) / ("sil" + exe)
+        policy = Path(tmp) / ("policy-check" + exe)
+        run([cxx, *flags, "src/control.cpp", "src/telemetry.cpp", "sil/main.cpp", "-o", sil], cwd=INTEGRATED)
+        run([cxx, *flags, "src/control.cpp", "sil/policy_check.cpp", "-o", policy], cwd=INTEGRATED)
+        run([policy], cwd=INTEGRATED)
+        run([sys.executable, "sil/check.py", sil], cwd=INTEGRATED)
+        uv_run(["python", "sil/stage1.py", sil, Path(tmp) / "episode.csv", "--seed", "0"], cwd=INTEGRATED)
 
 
 def task_trainargs():
@@ -1168,7 +1240,7 @@ TASKS = {t.name: t for t in [
          inputs=DEPS_IN, cacheable=False),
     Task("lock", "의존성 재해석 - uv.lock + sim/requirements.txt 갱신", task_lock, cacheable=False),
     Task("compile", "파이썬 문법 체크", task_compile,
-         inputs=["sim/**/*.py", "test_*.py", "ship.py", *DEPS_IN], uses_env=True),
+         inputs=["sim/**/*.py", "tests/*.py", "ship.py", *DEPS_IN], uses_env=True),
     Task("sanity", "환경이 살아 있는지 20스텝 확인 + reset 옵션·행동 구조 단위 검사 (#276, #230)", task_sanity, inputs=SIM_IN,
          uses_env=True),
     Task("stage2", "6자유도 강체, 제트 베인, 착륙과 CSV 확인", task_stage2,
@@ -1196,40 +1268,49 @@ TASKS = {t.name: t for t in [
     Task("skills", "Codex용 스킬 복사본이 정본과 같은지 확인 (#39)", task_skills,
          inputs=[".claude/skills/**/*", ".agents/skills/**/*", "ship.py"]),
     Task("shiptest", "ship.py 단위 검사 - gh 없이 가짜 응답으로 (#109)", task_shiptest,
-         inputs=["ship.py", "test_ship.py"]),
+         inputs=["ship.py", "tests/test_ship.py"]),
     Task("capture", "벤치 USB 수집기 호스트 검사 - 보드 없이 TCP로 (#290)", task_capture,
          inputs=["data/capture_bench.py", "data/test_capture_bench.py"]),
     Task("userpath", "kicad/_tools/*.py에 사용자 홈 폴더 경로가 없는지 확인 (#96)", task_userpath,
-         inputs=[*USER_PATH_SCAN, "test_userpath.py"]),
+         inputs=[*USER_PATH_SCAN, "tests/test_userpath.py"]),
     Task("cad", "CAD 검증 echo와 발주 STL(열린 모서리·경고) 확인, OpenSCAD 없으면 건너뜀 (#61, #59)",
          task_cad, inputs=["cad/hopper_params.scad", "cad/tools/*.py", "cad/print-orders/20261021-R2/*.zip",
-                           "cad/reports/2026-10-21/*", "test_cadcheck.py", "test_interference.py"],
+                           "cad/reports/2026-10-21/*", "tests/test_cadcheck.py", "tests/test_interference.py"],
          tool=openscad_fingerprint),
+    Task("bno080", "imu_test BNO080 beginSPI가 제품 ID 응답일 때만 성공하는지 PC에서 검사, C++ 컴파일러 없으면 건너뜀 (#297)",
+         task_bno080, inputs=["firmware/cosmos/imu_test/src/BNO080.*", "firmware/cosmos/imu_test/host_test/*"],
+         tool=cxx_fingerprint),
     Task("cp949", "print·raise 등 출력 문자열에 cp949에 없는 글자가 없는지 확인 (#171)."
          f" 범위: {', '.join(CP949_SCAN)}", task_cp949,
-         inputs=[*CP949_SCAN, "test_cp949.py",
+         inputs=[*CP949_SCAN, "tests/test_cp949.py",
                  ".claude/skills/ste-ko/references/upstream/dictionary.md"]),
     Task("vcruntime", "Windows VC++ 런타임 확인의 단위 검사 - 가짜 응답으로 (#108)", task_vcruntime,
-         inputs=["test_vcruntime.py"]),
+         inputs=["tests/test_vcruntime.py"]),
     Task("kicadver", "생성 회로도의 KiCad 형식 번호와 저장 형식, .kicad_pro의 저장 버전과 PCB 설정"
          " 확인 (#139, #140, #196, #197)", task_kicadver,
          inputs=["kicad/_tools/*.py", "kicad/cosmos-avionics/*.kicad_sch",
                  "kicad/cosmos-avionics/*.kicad_pro", "kicad/cosmos-avionics/*.kicad_pcb",
-                 "test_kicad_version.py", "test_netlist.py", "kicad/reports/2026-10-19/netlist.xml"]),
+                 "tests/test_kicad_version.py", "tests/test_netlist.py",
+                 "kicad/reports/2026-10-19/netlist.xml",
+                 "kicad/reports/2026-10-19/erc.json"]),
     Task("agentsref", "다른 문서가 쓴 AGENTS.md 절 이름이 AGENTS.md 제목에 있는지 확인 (#183)",
          task_agentsref, inputs=AGENTS_REF_SCAN),
     Task("check", "CI sim job의 check 단계와 같은 검사 (학습 자료 검사·펌웨어 빌드는 빠짐,"
          " 단계 목록은 graph)", task_check,
-         deps=["skills", "shiptest", "capture", "userpath", "kicadver", "cp949", "agentsref", "cad",
+         deps=["skills", "shiptest", "capture", "userpath", "kicadver", "cp949", "agentsref", "cad", "bno080",
                "vcruntime", "compile", "ledger", "sanity", "gate", "yaw", "smoke", "conncheck",
-               "trainargs", "stage2"]),
+               "trainargs", "stage2", "integrated"]),
+    Task("integrated", "통합 무출력 제어 루프 호스트 SIL - 회귀 시나리오, 교체 정책, Stage 1 폐루프 1회 (#288, #184),"
+         " C++ 컴파일러 없으면 건너뜀", task_integrated,
+         inputs=["firmware/cosmos/integrated/src/*", "firmware/cosmos/integrated/sil/*",
+                 "firmware/cosmos/rc_bench/src/rc_logic.h", *SIM_IN], uses_env=True),
     Task("trainargs", "train 작업의 인자를 ppo_ablation.py가 받는지 확인 (학습 안 함, #351)", task_trainargs,
          inputs=SIM_IN, uses_env=True),
     Task("train", "PPO 본 학습 (#230 crashcost 조건 1M 스텝, 오래 걸림. PD 합격 기준 gate를 먼저 본다)",
          task_train, deps=["gate"], cacheable=False, uses_env=True, needs_torch=True),
     Task("deck", "설명회 pptx 다시 생성 (node 필요)", task_deck,
-         inputs=["docs/presentation/build_deck.js", "docs/presentation/speaker-notes.md"],
-         outputs=["docs/presentation/cosmos-info-session.pptx"]),
+         inputs=["docs/outreach/build_deck.js", "docs/outreach/speaker-notes.md"],
+         outputs=["docs/outreach/cosmos-info-session.pptx"]),
     Task("clean", "작업 캐시 비우기", task_clean, cacheable=False),
 ]}
 

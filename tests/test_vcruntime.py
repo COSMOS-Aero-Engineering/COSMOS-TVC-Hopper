@@ -1,6 +1,6 @@
 """tasks.py의 Windows VC++ 런타임 확인(#108) 단위 검사.
 
-    python -m unittest test_vcruntime    `python tasks.py check`가 같이 돌린다(작업 이름 vcruntime)
+    python -m unittest tests.test_vcruntime    `python tasks.py check`가 같이 돌린다(작업 이름 vcruntime)
 
 실제 확인은 Windows에서만 돈다. CI는 Linux라서 그 경로를 한 번도 지나지 않는다. 그래서 여기서
 DLL 로더(ctypes.WinDLL)와 자식 프로세스 응답을 가짜로 바꿔 검사 코드와 판정을 돌린다.

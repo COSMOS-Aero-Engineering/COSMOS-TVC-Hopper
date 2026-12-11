@@ -231,7 +231,8 @@ gh pr create --base main --reviewer junwonkim07
 |---|---|
 | `docs/design/` | 설계도 · BOM · 리서치 · 참고 논문 |
 | `docs/execution/` | 주차별 계획 · 조달 · 배선도 |
-| `docs/presentation/` | 동아리 설명회 발표자료 |
+| `docs/outreach/` | 동아리 설명회 발표자료 · 홍보 자료 · 주간 보고 |
+| `tests/` | 저장소 도구(`tasks.py`, `ship.py`, 검사기)의 단위 검사 |
 | `firmware/` | 펌웨어 — `reference/SingleRotorUAV/`는 [SolidGeek/SingleRotorUAV](https://github.com/SolidGeek/SingleRotorUAV) (MIT) vendor-copy, `cosmos/`는 우리 코드 |
 | `cad/` | 파라메트릭 CAD 정본(`hopper_params.scad`), 무게중심 추정(`cg/`) |
 | `kicad/` | Teensy·IMU·서보·RC·ESC 전원/신호 계통 스키매틱과 생성·검증 도구 |
@@ -242,7 +243,7 @@ gh pr create --base main --reviewer junwonkim07
 | `data/` | 실험 로그 (CSV) |
 | `tasks.py` | 작업 실행기 — 작업 순서와 입력 해시 캐시. 인자 없이 실행하면 목록 |
 | `pyproject.toml` · `uv.lock` | 파이썬 워크스페이스 경계와 의존성 고정본 (`sim/pyproject.toml`이 sim 의존성 정본) |
-| `.github/workflows/` | CI — PR마다 sim 검사 + PlatformIO 펌웨어 5종 빌드 |
+| `.github/workflows/` | CI — PR마다 sim 검사 + PlatformIO 펌웨어 6종 빌드 |
 
 ## 라이선스 / 출처
 
