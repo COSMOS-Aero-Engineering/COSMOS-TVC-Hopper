@@ -30,18 +30,15 @@
 // 출력 형식: '#'으로 시작하는 줄은 사람용 메시지, 'D,'로 시작하는 줄은 기록용 데이터
 //   D,<millis>,<state>,<target_pct>,<output_pct>,<dshot>
 
+#include <math.h>
 #include "dshot.h"
 
 constexpr uint8_t  ESC_PORT           = DSHOT_PORT_1;
 constexpr uint16_t DSHOT_MIN_THROTTLE = 48;     // 0~47은 DShot 명령어 영역
 constexpr uint16_t DSHOT_FULL         = 2047;
 constexpr uint16_t DSHOT_CAP          = 600;    // 기본 상한. limit 명령 없이는 이 값이다.
-constexpr float    LIMIT_STEP_PCT     = 10.0f;  // limit으로 한 번에 올릴 수 있는 폭(%p). 부장 승인 값(#237)
-constexpr float    HARD_LIMIT_PCT     = 100.0f; // limit으로 올릴 수 있는 최대 %. 부장 승인 값(#237)
-// 상한은 정수 DShot 값(capDshot)으로 둔다. 그래서 capPct()는 요청한 %보다 최대 반 단계 작을 수 있다
-// (예: limit 60 -> DShot 1247 -> 59.98 %). 범위 검사에 이 반 단계를 허용하지 않으면 limit 60 뒤의 "60"과
-// "limit 70"이 거부된다. 출력은 pctToDshot()이 capDshot으로 자르므로 상한을 넘지 않는다.
-constexpr float    CAP_TOL_PCT        = 50.0f / (DSHOT_FULL - DSHOT_MIN_THROTTLE);  // DShot 0.5 단계(%)
+constexpr float    LIMIT_STEP_PCT     = 10.0f;  // limit으로 한 번에 올릴 수 있는 폭(%p). 제안값, 부장 승인 전(#237)
+constexpr float    HARD_LIMIT_PCT     = 100.0f; // limit으로 올릴 수 있는 최대 %. 제안값, 부장 승인 전(#237)
 constexpr uint32_t OUTPUT_PERIOD_US   = 1000;
 constexpr uint32_t WATCHDOG_MS        = 3000;
 constexpr float    RAMP_UP_PCT_PER_S  = 20.0f;
@@ -52,7 +49,11 @@ DShot motors(1);
 enum class State : uint8_t { DISARMED, ARMED };
 
 State    state           = State::DISARMED;
-uint16_t capDshot        = DSHOT_CAP;  // 현재 상한(DShot 값). stopAndDisarm()이 기본값으로 되돌린다.
+uint16_t capDshot        = DSHOT_CAP;  // 현재 상한(DShot 값). 출력은 이 값으로 자른다.
+// 현재 상한(%). limit 판정과 스로틀 범위 검사는 이 값을 쓴다. capDshot은 정수로 반올림한 값이라
+// 이 값으로 되돌려 판정하면 limit 60 뒤의 "60"이 거부된다(59.98 %). stopAndDisarm()이 둘 다 기본값으로 되돌린다.
+float    capLimitPct     = 100.0f * (DSHOT_CAP - DSHOT_MIN_THROTTLE) / float(DSHOT_FULL - DSHOT_MIN_THROTTLE);
+bool     usbWasConnected = false;      // USB 시리얼 연결(DTR)이 끊기는 순간을 잡는다(#237)
 float    targetPct       = 0.0f;
 float    outputPct       = 0.0f;
 uint32_t lastCommandMs   = 0;
@@ -75,7 +76,12 @@ float dshotToPct(uint16_t d) {
 }
 
 float capPct() {
-  return dshotToPct(capDshot);
+  return capLimitPct;
+}
+
+void resetCap() {
+  capDshot = DSHOT_CAP;
+  capLimitPct = dshotToPct(DSHOT_CAP);
 }
 
 uint16_t pctToCapDshot(float pct) {
@@ -88,7 +94,7 @@ void stopAndDisarm(const char* reason) {
   targetPct = 0.0f;
   outputPct = 0.0f;
   state = State::DISARMED;
-  capDshot = DSHOT_CAP;  // limit으로 올린 상한을 기본값으로 되돌린다(#237).
+  resetCap();  // limit으로 올린 상한을 기본값으로 되돌린다(#237).
   motors.write(ESC_PORT, 0, DSHOT_TLM_NONE);
   Serial.print("# STOP: ");
   Serial.println(reason);
@@ -107,6 +113,7 @@ bool parsePct(const char* s, float& out) {
   char* end = nullptr;
   float v = strtof(s, &end);
   if (end == s) return false;
+  if (!isfinite(v)) return false;  // nan, inf는 비교가 모두 거짓이라 범위 검사를 지나간다.
   while (*end == ' ') end++;
   if (*end != '\0') return false;
   out = v;
@@ -146,7 +153,7 @@ void handleLine(char* line) {
       Serial.println("% 이하만");
       return;
     }
-    if (want > now + LIMIT_STEP_PCT + CAP_TOL_PCT) {
+    if (want > now + LIMIT_STEP_PCT) {
       Serial.print("# REJECT: 한 번에 ");
       Serial.print(LIMIT_STEP_PCT, 1);
       Serial.print("%p까지만 올린다. 지금 상한 ");
@@ -155,6 +162,8 @@ void handleLine(char* line) {
       return;
     }
     capDshot = pctToCapDshot(want);
+    capLimitPct = want;
+    lastCommandMs = millis();  // 받은 명령이므로 워치독을 연장한다.
     if (targetPct > capPct()) targetPct = capPct();  // 낮출 때 목표도 같이 내린다.
     Serial.print("# LIMIT ");
     Serial.print(capPct(), 1);
@@ -166,7 +175,7 @@ void handleLine(char* line) {
       Serial.println("# REJECT: arm은 스로틀 0일 때만");
       return;
     }
-    capDshot = DSHOT_CAP;  // 재 arm 때는 항상 기본 상한에서 시작한다.
+    resetCap();  // 재 arm 때는 항상 기본 상한에서 시작한다.
     state = State::ARMED;
     lastCommandMs = millis();
     Serial.print("# ARMED. 상한 ");
@@ -186,7 +195,7 @@ void handleLine(char* line) {
     Serial.println("# REJECT: 먼저 arm");
     return;
   }
-  if (pct < 0.0f || pct > capPct() + CAP_TOL_PCT) {
+  if (pct < 0.0f || pct > capPct()) {
     Serial.print("# REJECT: 0~");
     Serial.print(capPct(), 1);
     Serial.println("% 범위만 허용");
@@ -246,6 +255,15 @@ void setup() {
 
 void loop() {
   pollSerial();
+
+  // USB 시리얼 연결이 끊기면(모니터 종료, 케이블 분리) 정지하고 상한을 기본값으로 되돌린다(#237).
+  // Teensy의 (bool)Serial은 호스트가 DTR을 올렸는지다. DTR을 올리지 않는 모니터에서는 늘 false라서
+  // 끊김을 잡지 못한다. 그때도 연결된 적이 없으므로 이 판정은 정지를 일으키지 않는다.
+  const bool usbConnected = (bool)Serial;
+  if (usbWasConnected && !usbConnected && state == State::ARMED) {
+    stopAndDisarm("usb disconnect");
+  }
+  usbWasConnected = usbConnected;
 
   const uint32_t nowMs = millis();
   if (state == State::ARMED && targetPct > 0.0f && nowMs - lastCommandMs > WATCHDOG_MS) {
