@@ -37,7 +37,10 @@ class LandingEnv(gym.Env):
     def reset(self, *, seed=None, options=None):
         """options={"start": "ground"} puts the pads on the floor with the EDF stopped.
         Landing then counts only after the pads have left the floor once.
-        options={"pad_xy": (x, y)} moves the landing pad center (world m, default origin)."""
+        options={"pad_xy": (x, y)} moves the landing pad center (world m, default origin).
+        options={"height": (low, high)} sets the air start height above rest (m, default 0.45-0.65).
+        options={"tilt": a} sets the air start roll, pitch and yaw range to +-a (rad, default 0.055).
+        The defaults draw the same random numbers as before, so evaluation seeds keep their starts."""
         super().reset(seed=seed)
         options = options or {}
         start = options.get("start", "air")
@@ -46,16 +49,23 @@ class LandingEnv(gym.Env):
         self.pad_xy = np.asarray(options.get("pad_xy", (0., 0.)), dtype=float)
         if self.pad_xy.shape != (2,) or not np.isfinite(self.pad_xy).all():
             raise ValueError("options['pad_xy'] must be two finite numbers.")
+        height = np.asarray(options.get("height", (0.45, 0.65)), dtype=float)
+        tilt = float(options.get("tilt", 0.055))
+        if height.shape != (2,):
+            raise ValueError("options['height'] must be two numbers (low, high).")
+        low, high = height
+        if not 0 <= low <= high or not 0 <= tilt < np.pi / 4:
+            raise ValueError("options['height'] needs 0 <= low <= high and options['tilt'] 0 <= a < pi/4.")
         mujoco.mj_resetData(self.model, self.data)
         rng = self.np_random
         pos = self.data.qpos
         pos[:2] = rng.uniform(-0.05, 0.05, 2)
         if start == "ground":
             pos[2] = self.airframe.rest_height
-            rotation = np.array([0., 0., rng.uniform(-0.055, 0.055)])
+            rotation = np.array([0., 0., rng.uniform(-tilt, tilt)])
         else:
-            pos[2] = self.airframe.rest_height + rng.uniform(0.45, 0.65)
-            rotation = rng.uniform(-0.055, 0.055, 3)
+            pos[2] = self.airframe.rest_height + rng.uniform(low, high)
+            rotation = rng.uniform(-tilt, tilt, 3)
         mujoco.mju_euler2Quat(pos[3:7], rotation, "xyz")
         self.angles = np.zeros(4)
         hover = np.sqrt(self.airframe.mass * GRAVITY / MAX_THRUST)
