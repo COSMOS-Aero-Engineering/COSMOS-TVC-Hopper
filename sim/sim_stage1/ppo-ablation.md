@@ -275,8 +275,9 @@ cd sim/sim_stage1
 python ../../ship.py capped 8G -- python ppo_ablation.py train --condition crashcost --seed 1 --steps 1000000
 # 조건 하나 x 학습 seed k (결과: runs/347/<조건>_<스텝>k/seed<k>/. 커밋한 runs/230/은 #347 전 7차원 결과다)
 python ../../ship.py capped 8G -- python ppo_ablation.py train --condition fixed --seed 0 --steps 200000
-python ppo_ablation.py table runs/230      # 위 결과 표
-python ppo_ablation.py select runs/230/crashcost_1000k/seed1 runs/230/mixer_1000k/seed0   # 모델 고르기(model.zip 필요)
+python ppo_ablation.py table runs/347      # 위 두 학습의 결과 표
+python ppo_ablation.py select runs/347/crashcost_1000k/seed1 runs/347/fixed_200k/seed0   # 모델 고르기(model.zip 필요)
+python ppo_ablation.py table runs/230      # 커밋한 #347 전 7차원 결과 표(이 문서 위쪽 표)
 python ../../ship.py capped 8G -- python compare_metrics.py --model hopper_attitude_ppo_230.zip
 ```
 
