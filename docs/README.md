@@ -33,6 +33,7 @@
 | `firmware/cosmos/throttle_serial/` | DShot 벤치 펌웨어 | ESC 없이 확인 |
 | `firmware/cosmos/servo_bench/` | 시리얼로 서보 번호(1-2)와 펄스폭(1000-2000 µs)을 받아 서보 하나를 움직인다. EDF·ESC 미연결 | 빌드만 확인. 실물 서보 시험은 #279 |
 | `firmware/cosmos/rc_bench/` | RC 수신기 PWM 5채널 읽기와 킬 채널 스로틀 0 보고(브링업 P3). 모터 출력 없음 | 빌드만 확인 |
+| `firmware/cosmos/phase1/` | PHASE 1 롤 PD: IMU 롤로 서보 1개(핀 2)를 움직인다. 모터·ESC 미연결 | 빌드만 확인. 실물 확인은 #257 |
 | `firmware/cosmos/policy_bench/` | PPO Actor 추론 시간·메모리 벤치(USB 출력만, 구동 코드 없음). 헤더는 `sim/deployment/check_parity.py`가 만든다 (#291) | 빌드만 확인 |
 | `firmware/reference/SingleRotorUAV/` | SolidGeek 펌웨어 원본(MIT). 통합 펌웨어의 출발점 | 손대지 않음 |
 | `firmware/singlecopter.param.md` | ArduPilot SingleCopter 대안 경로 | 보존 |

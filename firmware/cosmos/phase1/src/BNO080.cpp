@@ -1448,7 +1448,9 @@ boolean BNO080::receivePacket(void)
 		}
 		dataLength -= 4; //Remove the header bytes from the data count
 
-		getData(dataLength);
+		//COSMOS #257: a failed payload read must not return the previous packet as new data.
+		if (getData(dataLength) == false)
+			return (false);
 	}
 
 	return (true); //We're done!

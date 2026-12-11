@@ -44,6 +44,7 @@ Servo  servo1;
 uint8_t foundAddr = 0;
 bool   imuReady = false;
 bool   servoAttached = false;
+unsigned long imuReadyMs = 0;   // IMU 초기화에 성공한 시각
 
 unsigned long prevMillis = 0;
 unsigned long lastDataMs = 0;   // 마지막으로 IMU 데이터를 받은 시각
@@ -134,6 +135,8 @@ void loop() {
     if (foundAddr && imu.begin(foundAddr)) {
       imu.enableRotationVector(REPORT_PERIOD_MS);
       imuReady = true;
+      imuReadyMs = millis();
+      lastDataMs = imuReadyMs;
       Serial.print("BNO085 OK at 0x"); Serial.println(foundAddr, HEX);
     } else {
       foundAddr = 0;
@@ -143,14 +146,21 @@ void loop() {
     return;
   }
 
-  // IMU 데이터가 있을 때만 제어 수행
-  // IMU가 멈추면(케이블이 빠지면) 마지막 명령을 유지하지 않고 서보 출력을 끈다. 데이터가 다시 오면 다시 출력한다.
-  if (servoAttached && now - lastDataMs > IMU_TIMEOUT_MS) {
-    releaseServo("IMU 데이터 없음");
+  // IMU가 멈추면(케이블이 빠지거나 전원이 끊기면) 마지막 명령을 유지하지 않고 서보 출력을 끈다.
+  // 초기화 뒤 첫 보고가 오지 않을 때도 같다. IMU가 다시 켜지면 회전 벡터 보고를 다시 켜야 하므로
+  // 초기화(스캔 + begin + enableRotationVector)부터 다시 한다.
+  if (now - lastDataMs > IMU_TIMEOUT_MS) {
+    if (servoAttached) releaseServo("IMU 데이터 없음");
     hasPrevRoll = false;
+    imuReady = false;
+    foundAddr = 0;
+    Serial.println("# IMU 다시 초기화");
+    return;
   }
 
-  if (imu.dataAvailable() && (now - prevMillis >= REPORT_PERIOD_MS)) {
+  // 회전 벡터 보고만 제어에 쓴다. 보고 주기는 enableRotationVector(REPORT_PERIOD_MS)가 정한다.
+  // 다른 보고(명령 응답 등)는 읽고 버린다.
+  if (imu.getReadings() == SENSOR_REPORTID_ROTATION_VECTOR) {
     lastDataMs = now;
     float rollDeg = imu.getRoll() * 180.0 / PI;
 
