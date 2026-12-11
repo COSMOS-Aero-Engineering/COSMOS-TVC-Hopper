@@ -50,14 +50,15 @@ FLOW_SIGMA = 0.03                                      # rad/s, assumption: flow
 # p. 49, section 6.7, Figure 6-14 "BNO08X Performance", Game Rotation Vector rows.
 # The datasheet made these values by simulated motion of 210 characterized devices. It does
 # not say if a value is a maximum or an RMS. This model uses each value as a uniform bound.
-# Roll/pitch: "Static Non-heading Error 1.5°". The model holds this error constant for the
-# episode, so it uses the static value. "Dynamic Non-heading Error 2.5°" is not modeled.
+# Roll/pitch: "Static Non-heading Error 1.5°", the bound of the total tilt error. The model
+# holds this error constant for the episode, so it uses the static value. "Dynamic Non-heading Error 2.5°" is not modeled.
 TILT_ERROR = np.deg2rad(1.5)       # rad, per-episode roll/pitch error bound
 # Yaw: "Dynamic Heading Drift 0.5°/min", as a per-episode constant drift rate.
-YAW_DRIFT = np.deg2rad(0.5) / 60   # rad/s, per-episode yaw drift-rate bound
+YAW_DRIFT = np.deg2rad(0.5) / 60   # rad/s, yaw drift-rate bound
 # Gyro bias: derived, not a datasheet line. The Game Rotation Vector heading has no
 # magnetometer correction (p. 31-32, section 2.2.2), so its drift is the residual gyro
-# bias after calibration. The same 0.5°/min bound is used on all three axes.
+# bias after calibration. The same 0.5°/min bound is used on all three axes, and the
+# yaw error integrates the z-axis bias, so heading drift and gyro bias agree.
 GYRO_BIAS = YAW_DRIFT              # rad/s, per-episode bias bound
 # Gyro noise: not in the datasheet. "Gyroscope Dynamic Accuracy 3.1°/s" (Figure 6-14) is
 # the error during motion, not white noise. The old assumption stays; to be confirmed.
@@ -144,9 +145,11 @@ class Estimator:
         self.body = airframe
         self.rng = rng
         self.gyro_bias = rng.uniform(-GYRO_BIAS, GYRO_BIAS, 3)
-        self.tilt_error = rng.uniform(-TILT_ERROR, TILT_ERROR, 2)
+        # One tilt error of up to TILT_ERROR in a random direction, so the total
+        # roll/pitch error stays inside the datasheet bound.
+        size, direction = rng.uniform(0, TILT_ERROR), rng.uniform(0, 2 * np.pi)
+        self.tilt_error = size * np.array([np.cos(direction), np.sin(direction)])
         self.yaw_error = 0.
-        self.yaw_drift = rng.uniform(-YAW_DRIFT, YAW_DRIFT)
         # Range sensor point relative to the CG, in body axes.
         self.sensor = RANGE_POS - airframe.cg
         # The estimator starts where the vehicle is told it starts.
@@ -165,7 +168,8 @@ class Estimator:
 
     def __call__(self, obs):
         roll, pitch, yaw = euler(obs[6:10])
-        self.yaw_error += self.yaw_drift * CONTROL_DT
+        # Heading drift is the residual z-axis gyro bias (see GYRO_BIAS).
+        self.yaw_error += self.gyro_bias[2] * CONTROL_DT
         quat = zyx_quat(roll + self.tilt_error[0], pitch + self.tilt_error[1], yaw + self.yaw_error)
         rates = obs[10:13] + self.gyro_bias + self.rng.normal(0, GYRO_SIGMA, 3)
         rot = rotation(quat)
