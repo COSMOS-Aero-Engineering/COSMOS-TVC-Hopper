@@ -1,6 +1,6 @@
 """tasks.py의 parity 작업(#408) 중 컴파일러 찾기와 건너뛰기 판정의 단위 검사.
 
-    python -m unittest test_hostcxx    `python tasks.py parity`와 `python tasks.py check`가 같이 돌린다
+    python -m unittest tests.test_hostcxx    `python tasks.py parity`와 `python tasks.py check`가 같이 돌린다
 
 C++ 컴파일러, .venv, SB3 없이 돈다. 부원 PC(Windows)에서 컴파일러가 없어도 그대로 돈다.
 검사하는 것: 컴파일러가 없으면 PC에서는 건너뛰고 CI에서는 실패한다. 이 판정이 틀리면 부원 PC의

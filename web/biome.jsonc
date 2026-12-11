@@ -1,0 +1,33 @@
+// Biome 설정 (#479 1단계). 린트 오류 규칙만 검사하고 포맷은 검사하지 않는다.
+// 전체 포맷 적용과 포맷 검사는 #480(2단계)에서 열린 PR이 정리된 뒤에 켠다.
+// 버전은 package.json에 정확한 값으로 고정한다(npm install -E). 실행: npx biome lint
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  // 루트 .gitignore(node_modules, dist)를 따른다. .gitignore가 저장소 루트에 있어서 root를 ".."로 둔다.
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true,
+    "root": ".."
+  },
+  // 1단계는 기존 코드를 고치지 않는다. 포맷과 import 정리(assist)는 #480에서 켠다.
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": { "preset": "recommended" }
+  },
+  // 지금 main에서 걸리는 규칙 2개를 그 파일에서만 끈다. 코드는 고치지 않는다(#480에서 다시 본다).
+  "overrides": [
+    {
+      // 재생 버튼은 form 안에 있지 않아서 기본 type(submit)이 동작을 바꾸지 않는다.
+      "includes": ["index.html"],
+      "linter": { "rules": { "a11y": { "useButtonType": "off" } } }
+    },
+    {
+      // #warnings-title의 글은 thrust.js가 실행 중에 채운다. 정적 HTML만 보면 비어 있다.
+      "includes": ["thrust.html"],
+      "linter": { "rules": { "a11y": { "useHeadingContent": "off" } } }
+    }
+  ]
+}
