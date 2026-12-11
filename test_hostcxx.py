@@ -176,6 +176,17 @@ class ParityCache(unittest.TestCase):
         tasks.cache_write("compile", "k")
         self.assertTrue(tasks.cache_hit("compile", "k"))
 
+    def test_deck_keeps_hand_edits(self):
+        # deck은 결과물 내용을 보지 않는다. 손으로 고친 pptx를 다시 만들어 덮어쓰지 않는다.
+        deck = self.root / tasks.TASKS["deck"].outputs[0]
+        deck.parent.mkdir(parents=True, exist_ok=True)
+        deck.write_text("generated", encoding="utf-8")
+        tasks.cache_write("deck", "k")
+        deck.write_text("edited by hand", encoding="utf-8")
+        self.assertTrue(tasks.cache_hit("deck", "k"))
+        deck.unlink()
+        self.assertFalse(tasks.cache_hit("deck", "k"))
+
 
 class ParityEnv(unittest.TestCase):
     """컴파일러가 없으면 parity만 돌릴 때 .venv와 VC++ 런타임을 준비하지 않는다(#408 교차 리뷰)."""

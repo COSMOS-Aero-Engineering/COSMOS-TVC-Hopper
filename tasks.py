@@ -423,12 +423,12 @@ def cache_hit(name, key):
     record = CACHE_DIR / name / key
     if not record.exists():
         return False
-    outputs = TASKS[name].outputs
-    if not outputs:
-        return True
+    task = TASKS[name]
     # 결과물을 만드는 작업은 그 결과물이 실제로 있어야 "이미 했다"고 말할 수 있다.
     # (예: deck의 pptx를 지운 뒤 다시 돌리면 입력은 그대로라 캐시가 맞지만, 파일은 없다.)
-    # 결과물이 있어도 통과한 뒤 다른 명령이 덮어썼으면 다시 만든다. 예: check_parity.py를
+    if not task.check_outputs:
+        return all((ROOT / out).exists() for out in task.outputs)
+    # check_outputs 작업은 통과한 뒤 다른 명령이 결과물을 덮어썼으면 다시 만든다. 예: check_parity.py를
     # --episodes 2로 따로 돌리면 policy_bench의 actor_data.h가 바뀐다(#408 교차 리뷰).
     try:
         saved = json.loads(record.read_text(encoding="utf-8")).get("outputs")
@@ -469,7 +469,8 @@ SKIPPED_TASKS = []
 
 class Task:
     def __init__(self, name, doc, run=None, deps=(), inputs=(), outputs=(),
-                 cacheable=True, uses_env=False, tool=None, needs_torch=False, requires=None):
+                 cacheable=True, uses_env=False, tool=None, needs_torch=False, requires=None,
+                 check_outputs=False):
         self.name = name
         self.doc = doc
         self.run = run or (lambda: None)
@@ -483,6 +484,9 @@ class Task:
         # 외부 도구가 있는지 돌려주는 함수. False면 이 작업은 건너뛰므로 ensure_env가 이 작업 때문에
         # .venv와 VC++ 런타임을 준비하지 않는다(#408).
         self.requires = requires
+        # True면 결과물이 통과 때와 내용까지 같아야 캐시 히트다. 다른 명령이 덮어쓴 결과물을 다시 만든다.
+        # 기본은 False다. deck처럼 손으로 고친 결과물을 덮어쓰지 않게 한다(#408 교차 리뷰).
+        self.check_outputs = check_outputs
 
 
 def task_setup():
@@ -1320,7 +1324,7 @@ TASKS = {t.name: t for t in [
                  "test_hostcxx.py", *DEPS_IN],
          outputs=["firmware/cosmos/policy_bench/include/actor_data.h"],
          uses_env=True, needs_torch=True, tool=host_cxx_fingerprint,
-         requires=lambda: find_host_cxx() is not None),
+         requires=lambda: find_host_cxx() is not None, check_outputs=True),
     Task("cp949", "print·raise 등 출력 문자열에 cp949에 없는 글자가 없는지 확인 (#171)."
          f" 범위: {', '.join(CP949_SCAN)}", task_cp949,
          inputs=[*CP949_SCAN, "test_cp949.py",
