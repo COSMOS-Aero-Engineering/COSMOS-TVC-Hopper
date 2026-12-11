@@ -6,7 +6,7 @@
 
 이 폴더에서 `pio run`으로 Teensy용 이미지를 빌드한다. 입력은 `imu_test`의 SPI 핀과 `rc_bench`의 CH1(18), CH5(9)이다. 보드 축 매핑과 수신기 기준값은 실물 확인이 필요하다(#238, #245, #275, #293).
 
-호스트에서 다음 명령을 실행한다(GCC 또는 Clang).
+저장소 루트의 `python tasks.py integrated`가 아래 호스트 검사와 Stage 1 폐루프 1회를 돌린다(CI의 `python tasks.py check`에 포함). Teensy 이미지는 CI firmware matrix가 빌드한다. 직접 돌리려면 이 폴더에서 다음 명령을 실행한다(GCC 또는 Clang).
 
 ```sh
 c++ -std=c++17 -Wall -Wextra -Werror src/control.cpp src/telemetry.cpp sil/main.cpp -o sil-run
@@ -18,8 +18,8 @@ python sil/check.py ./sil-run
 Windows의 x64 Native Tools 명령 프롬프트에서는 다음 명령을 쓴다.
 
 ```bat
-cl /utf-8 /EHsc /std:c++17 src\control.cpp src\telemetry.cpp sil\main.cpp /Fe:sil-run.exe
-cl /utf-8 /EHsc /std:c++17 src\control.cpp sil\policy_check.cpp /Fe:policy-check.exe
+cl /utf-8 /EHsc /std:c++17 /W4 /WX src\control.cpp src\telemetry.cpp sil\main.cpp /Fe:sil-run.exe
+cl /utf-8 /EHsc /std:c++17 /W4 /WX src\control.cpp sil\policy_check.cpp /Fe:policy-check.exe
 policy-check.exe
 python sil/check.py sil-run.exe
 ```
