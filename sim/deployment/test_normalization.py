@@ -46,7 +46,8 @@ class NormalizedActorTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "declare --raw-obs"):
                     load_normalization(None, False, digest, env.observation_space)
             norm, norm_id = load_normalization(directory / "stats.pkl", False, digest, space)
-            raw = np.array([[0, 0, 0, 0, 0, 0, 1], [1, -1, 0.5, 2, -4, 3, 0]], dtype=np.float32)
+            # OBS_NAMES order (#347): phi, theta, sin_psi, cos_psi, wx, wy, wz, throttle. Row 2 has psi = 0.5 rad.
+            raw = np.array([[0, 0, 0, 1, 0, 0, 0, 1], [1, -1, 0.479, 0.878, 2, -4, 3, 0]], dtype=np.float32)
             normalized = norm.normalize_obs(raw)
             self.assertEqual(np.max(np.abs(normalized)), 0.5)
             expected = model.predict(normalized, deterministic=True)[0]

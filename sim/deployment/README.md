@@ -1,6 +1,6 @@
 # Stage 1 PPO Actor의 PC 출력 비교
 
-기본 모델은 발표 표에 쓰는 #230 모델 `hopper_attitude_ppo_230.zip`이다([학습 조건](../sim_stage1/ppo-ablation.md)). #230 전 [실패 PPO](../sim_stage1/ppo-diagnosis.md) `hopper_attitude_ppo.zip`도 `--model`로 비교할 수 있다. 통과 기준은 같은 관측에서 정책 출력마다 최대 절대 오차가 `1e-5` 이하인 것이다. 출력 일치는 안정화 성능이나 실기 사용 승인이 아니다.
+기본 모델은 #230 조건으로 학습한 `hopper_attitude_ppo_230.zip`이다([학습 조건](../sim_stage1/ppo-ablation.md)). #347에서 8차원 관측으로 다시 학습했다. #230 전 [실패 PPO](../sim_stage1/ppo-diagnosis.md) `hopper_attitude_ppo.zip`은 7차원 관측이라 지금 환경에서 비교하지 못한다. 통과 기준은 같은 관측에서 정책 출력마다 최대 절대 오차가 `1e-5` 이하인 것이다. 출력 일치는 안정화 성능이나 실기 사용 승인이 아니다.
 
 ## PC에서 실행
 
@@ -14,9 +14,12 @@ python ship.py capped 8G -- uv run --frozen --project . python sim/deployment/ch
 
 | 모델 | 컴파일러 | 관측 | 출력값 | 최대 절대 오차 |
 | --- | --- | --- | --- | --- |
-| `hopper_attitude_ppo_230.zip` (`vanes4`) | Linux x64 GCC | 100,000 | 400,000 | `6.55651093e-7` (seed 88, 스텝 12, 베인 2) |
-| `hopper_attitude_ppo.zip` (`learned`) | Linux x64 GCC | 99,873 | 499,365 | `4.17232513e-7` (seed 49, 스텝 202, 스로틀) |
-| `hopper_attitude_ppo.zip` (`learned`) | Windows x64 MSVC | 99,873 | 499,365 | `4.17232513e-7` (seed 51, 스텝 186, 스로틀) |
+| `hopper_attitude_ppo_230.zip` (`vanes4`, 8차원, #347) | macOS arm64 Apple Clang 21 | 100,000 | 400,000 | `7.15255737e-7` (seed 194, 스텝 14, 베인 1) |
+| `hopper_attitude_ppo_230.zip` (`vanes4`, 7차원, #347 전) | Linux x64 GCC | 100,000 | 400,000 | `6.55651093e-7` (seed 88, 스텝 12, 베인 2) |
+| `hopper_attitude_ppo.zip` (`learned`, 7차원) | Linux x64 GCC | 99,873 | 499,365 | `4.17232513e-7` (seed 49, 스텝 202, 스로틀) |
+| `hopper_attitude_ppo.zip` (`learned`, 7차원) | Windows x64 MSVC | 99,873 | 499,365 | `4.17232513e-7` (seed 51, 스텝 186, 스로틀) |
+
+7차원 행은 #347 전 환경에서 낸 기록이다.
 
 빠른 점검에는 `--episodes 2`를 붙인다. 컴파일러를 지정하려면 `--cxx` 뒤에 실행 파일 이름이나 경로를 넣는다. 통과하면 [Teensy 벤치](../../firmware/cosmos/policy_bench/README.md)의 `include/actor_data.h`를 갱신한다. 헤더에는 통과한 seed 수 `kParityEpisodes`와 최대 오차 `kParityMaxAbs`가 들어간다. 벤치의 합성 입력 256개를 PC 빌드로 계산한 체크섬 `kBenchChecksumPc`도 들어간다.
 
@@ -24,8 +27,8 @@ python ship.py capped 8G -- uv run --frozen --project . python sim/deployment/ch
 
 ## 추론 계약
 
-- [학습 코드](../sim_stage1/ppo_ablation.py)는 SB3 `PPO("MlpPolicy", ...)` 기본 신경망을 쓴다. Actor는 float32 `7 → 64 → 64 → N`이다. N은 행동 구조에 따라 정해진다. 처음 두 선형층 뒤에 tanh를 적용한다. 마지막 선형층은 가우시안 평균을 출력한다. 각 평균을 행동 범위로 자른다. Critic과 확률 샘플링은 추론에 쓰지 않는다.
-- 관측 순서는 [환경의 OBS_NAMES](../sim_stage1/hopper_aviary.py)를 따른다. 롤·피치·요(rad), 바디 각속도 x·y·z(rad/s), 직전에 변화율 제한을 적용한 스로틀(0-1) 순이다. reset 직후 마지막 값은 1이다.
+- [학습 코드](../sim_stage1/ppo_ablation.py)는 SB3 `PPO("MlpPolicy", ...)` 기본 신경망을 쓴다. Actor는 float32 `8 → 64 → 64 → N`이다(#347 전에는 입력 7개). N은 행동 구조에 따라 정해진다. 처음 두 선형층 뒤에 tanh를 적용한다. 마지막 선형층은 가우시안 평균을 출력한다. 각 평균을 행동 범위로 자른다. Critic과 확률 샘플링은 추론에 쓰지 않는다.
+- 관측 순서는 [환경의 OBS_NAMES](../sim_stage1/hopper_aviary.py)를 따른다. 롤·피치(rad), sin(요)·cos(요), 바디 각속도 x·y·z(rad/s), 직전에 변화율 제한을 적용한 스로틀(0-1) 순이다. reset 직후 마지막 값은 1이다.
 - 행동 구조는 모델 zip 옆 `.json`의 `action`이다([policy_io.py](../sim_stage1/policy_io.py)). `.json`이 없으면 `learned`로 읽는다. 생성 헤더의 `kActionLayout`이 이 값이다.
   - `learned`(N=5): 베인 1-4와 스로틀 순이다.
   - `vanes4`(N=4): 베인 1-4만 낸다. 호출하는 쪽이 스로틀 `kFixedThrottleNorm`(1.0)을 다섯 번째 값으로 붙인다. `policy_io.to_env_action()`과 같다.
