@@ -1,10 +1,12 @@
 // BNO080::beginSPI()가 제품 ID 응답일 때만 true를 돌려주는지 PC에서 검사한다(#297).
 //
 // Teensy와 IMU 없이 BNO080.cpp를 그대로 컴파일하고, 가짜 SPI가 정해 둔 패킷을 돌려준다.
-// 경우 3개:
+// 경우 5개:
 //   1. 마지막 응답이 제품 ID 응답(0xF8)이다           -> true
 //   2. 마지막 응답이 다른 보고(명령 응답 0xF1)다       -> false (중괄호 누락 결함이 있으면 true)
 //   3. 마지막 패킷을 받지 못한다(INT가 HIGH로 남는다) -> false
+//   4. 첫 바이트가 0xF8이지만 자이로 채널(5)의 패킷이다 -> false
+//   5. 제어 채널이지만 0xF8 한 바이트뿐이다(제품 ID 응답은 16바이트) -> false
 //
 // 빌드와 실행: python tasks.py bno080 (또는 아래 한 줄)
 //   c++ -std=c++17 -DARDUINO=100 -I firmware/cosmos/imu_test/host_test \
@@ -107,10 +109,23 @@ int main() {
     failures += check("3 패킷 수신 실패", imu.beginSPI(), false);
   }
 
+  {
+    reset_fake(replies_with_last(packet(CHANNEL_GYRO, {SHTP_REPORT_PRODUCT_ID_RESPONSE, 0, 0, 0, 0, 0, 0,
+                                                       0, 0, 0, 0, 0, 0, 0, 0, 0})),
+               (size_t)-1);
+    BNO080 imu(PIN_CS, PIN_WAKE, PIN_INT, PIN_RST);
+    failures += check("4 다른 채널의 0xF8", imu.beginSPI(), false);
+  }
+  {
+    reset_fake(replies_with_last(packet(CHANNEL_CONTROL, {SHTP_REPORT_PRODUCT_ID_RESPONSE})), (size_t)-1);
+    BNO080 imu(PIN_CS, PIN_WAKE, PIN_INT, PIN_RST);
+    failures += check("5 짧은 0xF8 패킷", imu.beginSPI(), false);
+  }
+
   if (failures) {
     printf("FAIL %d건\n", failures);
     return 1;
   }
-  printf("beginSPI 검사 3건 통과\n");
+  printf("beginSPI 검사 5건 통과\n");
   return 0;
 }
