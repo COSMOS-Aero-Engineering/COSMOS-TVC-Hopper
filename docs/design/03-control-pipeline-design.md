@@ -119,9 +119,10 @@ Week 9(여유 주차)의 확장 옵션으로 `semester-roadmap.md` §3 Week 9 �
 ### Stage 1 (구속, 자세만) — 이미 구현된 그대로
 
 ```
-관측 obs (7): [phi, theta, psi, wx, wy, wz, throttle]   — 자세각 + 바디 각속도 + 변화율 제한 뒤 스로틀(#186)
+관측 obs (8): [phi, theta, sin_psi, cos_psi, wx, wy, wz, throttle]   — 롤·피치 + sin·cos(요) + 바디 각속도 + 변화율 제한 뒤 스로틀(#186, #347)
 행동 act (5): [a1, a2, a3, a4, throttle]          — 베인4 + 스로틀
 ```
+요각은 #347부터 sin·cos 두 값으로 넣는다. ±π에서 값이 끊기지 않고 `observation_space` 안에 있다. 그 전에는 감지 않은 psi 하나를 넣어 7차원이었다.
 위치를 안 재는 이유: 만능조인트로 구속돼 있어 위치가 상수다(재도 정보량이 0). 이 스펙은 그대로 유지.
 
 ### Stage 2/3 (자유비행, 위치·속도 포함) — 리서치 제안 채택
