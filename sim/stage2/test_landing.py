@@ -487,6 +487,34 @@ class PpoBudgetTest(unittest.TestCase):
         b1, *_ = full.step(np.full(5, 0.5))
         np.testing.assert_allclose(a1, b1, rtol=1e-5, atol=1e-6)
 
+    def test_widestart_draws_from_the_wide_range(self):
+        from .ppo_budget import WIDE_HEIGHT, WIDE_TILT, make_env, make_eval_env
+        wide, plain = make_env("env", ("widestart",)), make_env("env")
+        rest = wide.unwrapped.airframe.rest_height
+        heights, tilts = [], []
+        for seed in range(200):
+            o, _ = wide.reset(seed=seed)
+            heights.append(o[2] - rest)
+            angles = np.zeros(3)
+            mujoco.mju_quat2Vel(angles, wide.unwrapped.data.qpos[3:7], 1.)
+            tilts.append(np.abs(angles).max())
+            self.assertLess(tilts[-1], WIDE_TILT * np.sqrt(3) + 1e-9)
+        self.assertTrue(WIDE_HEIGHT[0] <= min(heights) and max(heights) <= WIDE_HEIGHT[1])
+        # Both reach past the default range (0.65 m, 0.055 rad), and the range covers the #445 conditions.
+        self.assertGreater(max(heights), 0.65)
+        self.assertGreater(max(tilts), 0.055 * np.sqrt(3))
+        self.assertEqual((WIDE_HEIGHT, WIDE_TILT), ((0.45, 1.0), 0.11))
+        # Same seed and the same LandingEnv options give the same start as the plain env.
+        a, _ = wide.reset(seed=7)
+        b, _ = plain.reset(seed=7, options={"height": WIDE_HEIGHT, "tilt": WIDE_TILT})
+        np.testing.assert_array_equal(a, b)
+        # Options given at reset still win, and evaluation never widens the start.
+        a, _ = wide.reset(seed=7, options={"height": (0.45, 0.65), "tilt": 0.055})
+        b, _ = make_eval_env(("widestart",)).reset(seed=7)
+        np.testing.assert_array_equal(a, b)
+        with self.assertRaisesRegex(ValueError, "cannot be combined"):
+            make_env("env", ("widestart", "curriculum"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -228,12 +228,47 @@ uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_bud
 
 - 확인한 사실: 기본값 열을 다시 재서 위 표와 같은 값을 얻었다.
 - 추론: 정책은 학습한 시작 범위에 맞춰 하강 속도를 정했고, 더 높거나 더 기운 시작에서는 PD 위에 더한 보정이 착지를 세게 만든다. 근거는 PD만 네 조건 모두 착륙 100이라는 것뿐이고, 정책 출력은 따로 분석하지 않았다.
-- 한계: 넓힌 범위는 한 가지 값(높이 0.65-1.0 m, 기울기 ±0.11 rad)만 쟀다. 넓힌 범위로 학습하는 것은 시험하지 않았다.
+- 한계: 넓힌 범위는 한 가지 값(높이 0.65-1.0 m, 기울기 ±0.11 rad)만 쟀다. 넓힌 범위로 학습한 결과는 아래 §넓힌 시작 범위로 학습에 있다.
 - `residual` + `impact`의 1M 체크포인트 3개는 [checkpoints/](checkpoints/)에 있다. 배율 0.15의 체크포인트는 커밋하지 않았으니 그 행은 학습 명령을 다시 돌려야 확인할 수 있다(seed마다 약 20-30분).
 
 ```powershell
 uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget evaluate sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s41-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s51-1000000.zip sim/stage2/checkpoints/ppo-vecnorm-residual-impact-s61-1000000.zip
 ```
+
+#### 넓힌 시작 범위로 학습 (#446, 2026-12-11)
+
+**결과: 학습 시작 범위를 높이 0.45-1.0 m, 기울기 ±0.11 rad로 넓히면(`widestart`) `residual` + `impact`가 학습 seed 3개, 네 조건 모두 착륙 100이다. 착지 하강 속도 최댓값은 0.267-0.428 m/s로 강한 접촉 문턱 0.45 m/s 아래다.** 다만 기본값 조건의 착지 하강 속도는 넓히기 전보다 커졌고(seed 41 0.216에서 0.428 m/s), 학습 범위를 다시 벗어나면 강한 접촉과 시간 초과가 생긴다. 결정은 `residual` + `impact` + `widestart`다.
+
+`widestart`는 학습 reset에만 `LandingEnv.reset`의 `height`, `tilt` 옵션을 준다(`WIDE_HEIGHT`, `WIDE_TILT`). 이 범위는 기본 범위와 위 넓힌 평가 범위를 합친 것이므로, 아래 네 조건은 모두 학습 범위 안이다. 평가 env는 바꾸지 않는다. `curriculum`은 시작 높이를 덮어쓰므로 함께 쓰지 못한다.
+
+칸은 착륙 / 강한 접촉 / 시간 초과 / 착지 하강 속도 최댓값(m/s)이다. 최댓값은 착륙한 에피소드만 센다(강한 접촉과 시간 초과 에피소드는 빠진다). 평가 seed는 1000-1099다. 몸체 접촉, 기울기 초과, 이탈은 모든 칸에서 0이다.
+
+| 정책 | 기본값 | 높이 0.65-1.0 m | 기울기 ±0.11 rad | 높이와 기울기 둘 다 |
+|---|---|---|---|---|
+| PD | 100 / 0 / 0 / 0.304 | 100 / 0 / 0 / 0.247 | 100 / 0 / 0 / 0.306 | 100 / 0 / 0 / 0.272 |
+| `residual` + `impact` + `widestart` s41 | 100 / 0 / 0 / 0.428 | 100 / 0 / 0 / 0.267 | 100 / 0 / 0 / 0.319 | 100 / 0 / 0 / 0.353 |
+| `residual` + `impact` + `widestart` s51 | 100 / 0 / 0 / 0.295 | 100 / 0 / 0 / 0.286 | 100 / 0 / 0 / 0.407 | 100 / 0 / 0 / 0.279 |
+| `residual` + `impact` + `widestart` s61 | 100 / 0 / 0 / 0.277 | 100 / 0 / 0 / 0.279 | 100 / 0 / 0 / 0.337 | 100 / 0 / 0 / 0.315 |
+
+평균 착륙 시각은 기본값과 기울기 조건에서 1.24-1.30 s, 높이를 넓힌 두 조건에서 1.44-1.50 s다. PD는 2.27-3.00 s다.
+
+학습 범위 밖(높이 1.0-1.3 m, 기울기 ±0.15 rad)도 한 번 쟀다.
+
+| 정책 | 높이 1.0-1.3 m와 기울기 ±0.15 rad |
+|---|---|
+| PD | 100 / 0 / 0 / 0.247 |
+| `residual` + `impact` + `widestart` s41 / s51 / s61 | 85 / 10 / 5 / 0.436, 86 / 8 / 6 / 0.411, 87 / 4 / 9 / 0.438 |
+| `residual` + `impact` s41 / s51 / s61 | 34 / 46 / 20 / 0.447, 30 / 60 / 10 / 0.442, 31 / 16 / 53 / 0.437 |
+
+```powershell
+uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget train --condition vecnorm --reward env --method residual impact widestart --seed 41 --envs 4 --threads 1 --budgets 1000000 --out sim/runs/stage2/446
+uv run --locked --package cosmos-sim --extra stage2 python -m sim.stage2.ppo_budget evaluate --height 0.65 1.0 --tilt 0.11 sim/stage2/checkpoints/ppo-vecnorm-residual-impact-widestart-s41-1000000.zip
+```
+
+- 확인한 사실: 1M 체크포인트 3개를 [checkpoints/](checkpoints/)에 넣었다. 커밋한 seed 41 체크포인트로 "둘 다" 조건을 다시 평가해 같은 값(착륙 100, 0.353 m/s)을 얻었다. 학습 하나에 약 19-26분 걸렸다(macOS, 다른 학습과 동시 실행).
+- 확인한 사실: 학습 범위 밖 조건에서도 넓혀 학습한 정책의 착륙 수(85-87)가 넓히기 전(30-34)보다 많다. PD는 100이다.
+- 한계: 기본값 조건의 seed 41 최댓값 0.428 m/s는 문턱과 0.022 m/s 차이다. `impact`의 이점(PD보다 작은 착지 하강 속도)은 넓혀 학습하면 seed마다 다르다. 넓힌 범위에서 `IMPACT_WEIGHT`를 다시 정하는 것은 시험하지 않았다.
+- 한계: 학습 범위 밖은 한 가지 값만 쟀다. 실기 성능은 이 표로 판정하지 않는다.
 
 ## 지상 출발 임무
 
