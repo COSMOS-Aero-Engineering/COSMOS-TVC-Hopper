@@ -22,6 +22,7 @@
 | `docs/design/references/Jacobsen2021_*.pdf` | SolidGeek/Jacobsen 논문 전문(제작·제어의 1차 자료) | |
 | `docs/execution/TIMELINE.md` | 한 장 타임라인, 현재 병목 | 10/16 갱신 |
 | `docs/execution/countdown-1122.md` | 11/22 발표까지 주별 역산 일정과 축소 경로 판정(#258) | 초안, 10/31(11/21에 판정 근거 §3.1 추가) |
+| `docs/execution/first-power-procedure.md` | 첫 전원 시험 절차서(P1-P8), 역할, 킬 2중 확인(#398) | 초안, 부장 검토 전 |
 | `docs/execution/semester-roadmap.md`, `week-01-kickoff.md`, `member-weekly-tasks.md` | 9월 기준 원래 계획. 실제보다 약 3주 앞서 있음 | 기록 |
 | `docs/execution/procurement-review.md`, `bench-wiring.svg` | 구매 시트 검토 / 구버전 배선도(01 문서 §4로 대체) | 기록 |
 | `cad/hopper_params.scad` | **CAD 정본** | 현행 |
@@ -31,8 +32,9 @@
 | `firmware/cosmos/imu_test_i2c/` | BNO085 4선 I2C 브링업 | 10/15 실물 확인 |
 | `firmware/cosmos/imu_test/` | BNO085 SPI(최종 핀맵) | 빌드만 확인 |
 | `firmware/cosmos/throttle_serial/` | DShot 벤치 펌웨어 | ESC 없이 확인 |
-| `firmware/cosmos/servo_bench/` | 시리얼로 서보 번호(1-2)와 펄스폭(1000-2000 µs)을 받아 서보 하나를 움직인다. EDF·ESC 미연결 | 빌드만 확인. 실물 서보 시험은 #279 |
+| `firmware/cosmos/servo_bench/` | 시리얼로 서보 번호(1-4)와 펄스폭(1000-2000 µs)을 받아 그 서보를 움직인다(핀 2-5). EDF·ESC 미연결 | #448 펌웨어는 빌드만 확인. 이전 펌웨어(서보 1-2)로 핀 2 서보 실물 구동 확인(2026-12-09). 핀 3-5와 4개 동시 구동은 #450 |
 | `firmware/cosmos/rc_bench/` | RC 수신기 PWM 5채널 읽기와 킬 채널 스로틀 0 보고(브링업 P3). 모터 출력 없음 | 빌드만 확인 |
+| `firmware/cosmos/phase1/` | PHASE 1 롤 PD: IMU 롤로 서보 1개(핀 2)를 움직인다. 모터·ESC 미연결 | 빌드만 확인. 실물 확인은 #257 |
 | `firmware/cosmos/policy_bench/` | PPO Actor 추론 시간·메모리 벤치(USB 출력만, 구동 코드 없음). 헤더는 `sim/deployment/check_parity.py`가 만든다 (#291) | 빌드만 확인 |
 | `firmware/reference/SingleRotorUAV/` | SolidGeek 펌웨어 원본(MIT). 통합 펌웨어의 출발점 | 손대지 않음 |
 | `firmware/singlecopter.param.md` | ArduPilot SingleCopter 대안 경로 | 보존 |
@@ -44,8 +46,9 @@
 | `web/` | CSV 재생 3D 뷰어(W-A 뼈대) | 신규, 10/16 |
 | `data/` | 실험 로그. 파일명 `YYYYMMDD-TCx-런번호` | 비어 있음 |
 | `tasks.py`, `pyproject.toml`, `sim/pyproject.toml`, `uv.lock` | 작업 실행기와 파이썬 의존성 고정. `sim/requirements.txt`는 생성물 | |
-| `ship.py`, `test_ship.py` | ship-issue 도구(`tools`/`wt`/`link`/`capped`/`review`/`skills`). `AGENTS.md` §작업 순서의 명령을 모든 PC에 준다. 표준 라이브러리만 쓴다. `test_ship.py`는 gh 없이 가짜 응답으로 도는 단위 검사다(`python tasks.py shiptest`, `check`에 포함) | 10/16, `link`와 `test_ship.py`는 #109 |
+| `ship.py`, `tests/test_ship.py` | ship-issue 도구(`tools`/`wt`/`link`/`capped`/`review`/`skills`). `AGENTS.md` §작업 순서의 명령을 모든 PC에 준다. 표준 라이브러리만 쓴다. `tests/test_ship.py`는 gh 없이 가짜 응답으로 도는 단위 검사다(`python tasks.py shiptest`, `check`에 포함) | 10/16, `link`와 `tests/test_ship.py`는 #109 |
 | `.claude/skills/ship-issue/`, `.claude/skills/ste-ko/` | AI 도구용 스킬(정본). 이슈·PR·커밋 문장은 `ste-ko`를 따른다 | 10/16 |
 | `.agents/skills/` | Codex용 스킬 복사본. 직접 고치지 않는다. `python ship.py skills`가 정본에서 만든다 | 10/16 |
 | `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/task.yml` | PR 본문 양식(결정·교차 리뷰·알게 된 것 포함), 작업 이슈 양식 | 10/16 |
-| `docs/presentation/`, `club promoting material/` | 설명회 발표(9/5 완료)·홍보 자료 | |
+| `tests/` | 저장소 도구(`tasks.py`, `ship.py`, CAD·KiCad 검사기)의 단위 검사. `python tasks.py check`가 돌린다. `test_cartpole.py`, `test_pendulum.py`는 SB3 퀵스타트 연습 스크립트다 | #463에서 루트에서 옮김 |
+| `docs/outreach/` | 설명회 발표(9/5 완료), 홍보 자료, 주간 보고 | #463에서 세 폴더를 모음 |

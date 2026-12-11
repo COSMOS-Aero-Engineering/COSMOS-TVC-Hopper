@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 430" font-family="sans-serif" font-size="14">
+  <rect width="780" height="430" fill="#fff"/>
+  <text x="20" y="30" font-size="18" font-weight="bold">1단계: 허브 아래 끝이 배기구 끝(립)과 비교해 어디 있나</text>
+  <text x="20" y="50" fill="#666" font-size="12">옆에서 본 자른 그림. 회색 = 이미 있는 EDF, 파랑 = 이번에 대는 자. 비율은 설명용이다.</text>
+  <g id="panels">
+    <!-- panel A: flush -->
+    <g transform="translate(20,70)">
+      <text x="0" y="0" font-weight="bold">가. 같은 높이</text>
+      <rect x="20" y="20" width="10" height="150" fill="#ccc"/><rect x="200" y="20" width="10" height="150" fill="#ccc"/>
+      <rect x="80" y="40" width="70" height="130" fill="#e0e0e0" stroke="#888"/>
+      <rect x="0" y="170" width="230" height="6" fill="#74c0fc" stroke="#1971c2"/>
+      <text x="0" y="200" font-size="12">허브 끝이 자에 닿는다</text>
+    </g>
+    <!-- panel B: recessed -->
+    <g transform="translate(270,70)">
+      <text x="0" y="0" font-weight="bold">나. 안으로 들어가 있음</text>
+      <rect x="20" y="20" width="10" height="150" fill="#ccc"/><rect x="200" y="20" width="10" height="150" fill="#ccc"/>
+      <rect x="80" y="40" width="70" height="100" fill="#e0e0e0" stroke="#888"/>
+      <rect x="0" y="170" width="230" height="6" fill="#74c0fc" stroke="#1971c2"/>
+      <g stroke="#e8590c" stroke-width="2"><line x1="160" y1="140" x2="160" y2="170"/></g>
+      <text x="166" y="160" fill="#e8590c" font-size="12">틈</text>
+      <text x="0" y="200" font-size="12">허브 끝과 자 사이에 틈이 있다</text>
+    </g>
+    <!-- panel C: protrudes -->
+    <g transform="translate(520,70)">
+      <text x="0" y="0" font-weight="bold">다. 밖으로 튀어나옴</text>
+      <rect x="20" y="20" width="10" height="150" fill="#ccc"/><rect x="200" y="20" width="10" height="150" fill="#ccc"/>
+      <path d="M80 40 h70 v130 l-20 25 h-30 l-20 -25 z" fill="#e0e0e0" stroke="#888"/>
+      <rect x="0" y="170" width="230" height="6" fill="#74c0fc" stroke="#1971c2" opacity="0.8"/>
+      <text x="0" y="215" font-size="12">자가 허브(꼬리)에 걸려 립에 안 닿는다</text>
+    </g>
+  </g>
+  <text x="20" y="320">하는 일: 자를 배기구 끝 테두리(립) 양쪽에 걸쳐 댄다. 배기구와 베인링 사이 틈(설계상 약 2 cm)으로</text>
+  <text x="20" y="340">FWD-AFT 방향(베인 1·3 쪽)에서 넣는다. 폰 손전등으로 비춰 허브 끝이 자와 어떻게 만나는지 본다.</text>
+  <text x="20" y="360">고정 날개 끝도 허브와 같은 높이인지 같이 본다. 팬 날개는 손대지 않는다.</text>
+  <text x="20" y="392" fill="#2f9e44" font-weight="bold">확인: 가/나/다 중 하나를 고르고, 나 이면 틈이 대략 몇 mm인지(자 눈금으로) 말해 주면 다음 단계.</text>
+  <text x="20" y="414" fill="#c92a2a" font-size="13">자가 틈에 안 들어가거나 기둥·베인에 걸리면 억지로 넣지 말고 그 상태를 말해 준다.</text>
+</svg>

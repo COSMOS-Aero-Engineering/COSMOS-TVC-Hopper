@@ -102,4 +102,4 @@ python export_episode.py --policy ppo --episodes 5        # 학습 모델 5회 (
 
 ## 선행 (완료됨, 2026-09-13)
 
-- `test_cartpole.py`, `test_pendulum.py`(레포 루트) — SB3 공식 퀵스타트로 워크플로 익히기. CartPole/Pendulum 둘 다 실행 성공.
+- `tests/test_cartpole.py`, `tests/test_pendulum.py` — SB3 공식 퀵스타트로 워크플로 익히기. CartPole/Pendulum 둘 다 실행 성공.

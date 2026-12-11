@@ -1,6 +1,6 @@
 """tasks.py의 cad 검사(#61) 단위 검사. 검사기가 걸러야 할 출력을 실제로 거르는지 본다.
 
-    python -m unittest test_cadcheck    `python tasks.py cad`와 `python tasks.py check`가 같이 돌린다
+    python -m unittest tests.test_cadcheck    `python tasks.py cad`와 `python tasks.py check`가 같이 돌린다
 
 검사기가 고장 나면 아무것도 못 찾고 조용히 통과한다. 그래서 실패해야 하는 예를 여기에 둔다.
 - 출력 판정(scan_cad_output)은 OpenSCAD 없이 돈다.
@@ -173,7 +173,7 @@ class ExportedMeshRegression(unittest.TestCase):
 
     def export(self, content):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("cad_export", Path(__file__).parent / "cad/tools/export_print_parts.py")
+        spec = importlib.util.spec_from_file_location("cad_export", Path(__file__).resolve().parent.parent / "cad/tools/export_print_parts.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as tmp:
@@ -240,7 +240,7 @@ class RealExportRegression(unittest.TestCase):
 
     def export(self, body):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("real_cad_export", Path(__file__).parent / "cad/tools/export_print_parts.py")
+        spec = importlib.util.spec_from_file_location("real_cad_export", Path(__file__).resolve().parent.parent / "cad/tools/export_print_parts.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as tmp:
@@ -269,7 +269,7 @@ class RealExportRegression(unittest.TestCase):
 class OffsetRingMassRegression(unittest.TestCase):
     def test_ring_centroid_preserves_mount_position(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("cg_estimate", Path(__file__).parent / "cad/cg/cg_estimate.py")
+        spec = importlib.util.spec_from_file_location("cg_estimate", Path(__file__).resolve().parent.parent / "cad/cg/cg_estimate.py")
         cg = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cg)
         row = dict(shape="ring", mass_g=36.0, x=10.0, y=-89.0, z=136.96,
@@ -281,7 +281,7 @@ class OffsetRingMassRegression(unittest.TestCase):
 
     def test_bail_centroid_follows_semicircle_and_both_legs(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("cg_estimate_bail", Path(__file__).parent / "cad/cg/cg_estimate.py")
+        spec = importlib.util.spec_from_file_location("cg_estimate_bail", Path(__file__).resolve().parent.parent / "cad/cg/cg_estimate.py")
         cg = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cg)
         row = dict(shape="bail", mass_g=9.33, x=0.0, y=0.0, z=194.0,

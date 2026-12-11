@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="sans-serif" font-size="14">
+  <rect width="760" height="420" fill="#fff"/>
+  <text x="20" y="30" font-size="18" font-weight="bold">0단계: 배터리 분리 확인 + 캘리퍼스 0점</text>
+  <!-- beam -->
+  <rect x="80" y="150" width="600" height="34" fill="#eee" stroke="#888"/>
+  <text x="520" y="172" fill="#888" font-size="12">눈금 막대</text>
+  <!-- fixed jaw -->
+  <polygon points="80,150 80,90 96,90 110,150" fill="#ddd" stroke="#888"/>
+  <polygon points="80,184 80,290 104,290 120,184" fill="#ddd" stroke="#888"/>
+  <!-- slider -->
+  <rect x="110" y="140" width="170" height="54" fill="#d0ebff" stroke="#1971c2" stroke-width="2"/>
+  <polygon points="110,140 96,90 110,90 124,140" fill="#ddd" stroke="#888"/>
+  <polygon points="110,194 104,290 128,290 140,194" fill="#ddd" stroke="#888"/>
+  <!-- display -->
+  <rect x="150" y="148" width="80" height="34" fill="#fff" stroke="#1971c2"/>
+  <text x="160" y="172" font-size="20" font-weight="bold" fill="#1971c2">0.00</text>
+  <!-- zero button -->
+  <circle cx="255" cy="166" r="12" fill="#ffd8a8" stroke="#e8590c" stroke-width="3"/>
+  <text x="240" y="125" fill="#e8590c" font-weight="bold">ZERO 버튼</text>
+  <line x1="255" y1="130" x2="255" y2="152" stroke="#e8590c" stroke-width="2"/>
+  <!-- depth rod -->
+  <rect x="680" y="163" width="30" height="6" fill="#ccc" stroke="#888"/>
+  <text x="640" y="215" fill="#666" font-size="12">깊이 막대(뒤쪽 끝)</text>
+  <!-- labels -->
+  <text x="30" y="80" fill="#666" font-size="12">안쪽 턱(위, 작음)</text>
+  <text x="30" y="310" fill="#666" font-size="12">바깥 턱(아래, 큼)</text>
+  <!-- closed arrow -->
+  <g stroke="#e8590c" fill="#e8590c" stroke-width="3">
+    <line x1="200" y1="260" x2="135" y2="260"/>
+    <path d="M128 260 l14 -8 v16 z" stroke="none"/>
+  </g>
+  <text x="210" y="265" fill="#e8590c" font-weight="bold">① 바깥 턱을 끝까지 닫는다  ② ZERO를 누른다</text>
+  <text x="20" y="350">하는 일: 아래 턱 두 개가 맞닿을 때까지 닫고 ZERO를 누른다. 화면 단위가 mm인지 본다.</text>
+  <text x="20" y="372">그 전에: EDF로 가는 배터리 커넥터가 빠져 있는지 눈으로 본다.</text>
+  <text x="20" y="398" fill="#2f9e44" font-weight="bold">확인: 열었다 닫기를 2번 해도 화면이 0.00(±0.02 안)으로 돌아오면 다음 단계.</text>
+</svg>

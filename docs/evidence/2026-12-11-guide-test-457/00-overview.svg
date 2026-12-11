@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560" font-family="sans-serif" font-size="14">
+  <rect width="760" height="560" fill="#ffffff"/>
+  <text x="20" y="28" font-size="18" font-weight="bold">#456 실측: 무엇을 재나 (옆에서 본 자른 그림)</text>
+  <text x="20" y="48" fill="#666" font-size="12">비율은 CAD 설계값 기준(1 mm = 3 px). 그림 속 위치는 설명용이고 실측값이 아니다.</text>
+  <!-- axis -->
+  <line x1="300" y1="60" x2="300" y2="420" stroke="#999" stroke-dasharray="6 4"/>
+  <text x="306" y="74" fill="#999" font-size="12">축 중심(Z축)</text>
+  <!-- EDF duct walls (grey, background) -->
+  <rect x="192" y="90" width="12" height="140" fill="#ccc"/>
+  <rect x="396" y="90" width="12" height="140" fill="#ccc"/>
+  <text x="420" y="120" fill="#666" font-size="12">EDF 몸통(바깥지름 실측 70-72 mm)</text>
+  <!-- hub -->
+  <rect x="262" y="120" width="76" height="110" fill="#e0e0e0" stroke="#888"/>
+  <text x="270" y="170" fill="#666" font-size="12">허브</text>
+  <text x="264" y="186" fill="#666" font-size="12">(모터)</text>
+  <!-- exit plane -->
+  <line x1="150" y1="230" x2="450" y2="230" stroke="#333" stroke-width="2"/>
+  <text x="456" y="234" font-size="12">배기면 z = 0</text>
+  <!-- vane ring walls -->
+  <rect x="156" y="296" width="30" height="84" fill="#ddd" stroke="#888"/>
+  <rect x="414" y="296" width="30" height="84" fill="#ddd" stroke="#888"/>
+  <text x="456" y="300" fill="#666" font-size="12">베인링 벽</text>
+  <!-- spar -->
+  <line x1="177" y1="338" x2="423" y2="338" stroke="#555" stroke-width="2"/>
+  <!-- vanes -->
+  <rect x="312" y="300" width="111" height="75" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
+  <rect x="177" y="300" width="111" height="75" fill="#ffd8a8" stroke="#e8590c" stroke-width="2"/>
+  <text x="378" y="393" fill="#e8590c" font-size="12">베인(주황)</text>
+  <!-- pivot marker -->
+  <circle cx="367" cy="338" r="4" fill="#e8590c"/>
+  <!-- (1) exhaust ID -->
+  <g stroke="#1971c2" fill="#1971c2" stroke-width="2">
+    <line x1="204" y1="240" x2="396" y2="240"/>
+    <path d="M204 240 l10 -5 v10 z M396 240 l-10 -5 v10 z" stroke="none"/>
+  </g>
+  <text x="208" y="258" fill="#1971c2" font-weight="bold">① 배기구 안지름</text>
+  <!-- (2) hub dia -->
+  <g stroke="#2f9e44" fill="#2f9e44" stroke-width="2">
+    <line x1="262" y1="108" x2="338" y2="108"/>
+    <path d="M262 108 l10 -5 v10 z M338 108 l-10 -5 v10 z" stroke="none"/>
+  </g>
+  <text x="246" y="100" fill="#2f9e44" font-weight="bold">② 허브 지름</text>
+  <!-- (3) vane length & width -->
+  <g stroke="#e8590c" fill="#e8590c" stroke-width="2">
+    <line x1="312" y1="290" x2="423" y2="290"/>
+    <path d="M312 290 l10 -5 v10 z M423 290 l-10 -5 v10 z" stroke="none"/>
+    <line x1="432" y1="300" x2="432" y2="375" />
+  </g>
+  <text x="456" y="330" fill="#e8590c" font-weight="bold">③ 베인 길이(가로)</text>
+  <text x="456" y="348" fill="#e8590c" font-weight="bold">    · 폭(세로)</text>
+  <!-- (4) axis to vane middle -->
+  <g stroke="#9c36b5" fill="#9c36b5" stroke-width="2">
+    <line x1="300" y1="410" x2="367" y2="410"/>
+    <path d="M300 410 l10 -5 v10 z M367 410 l-10 -5 v10 z" stroke="none"/>
+    <line x1="367" y1="380" x2="367" y2="418" stroke-dasharray="3 3"/>
+  </g>
+  <text x="296" y="436" fill="#9c36b5" font-weight="bold">④ 축 중심 → 베인 가운데</text>
+  <!-- (5) exit plane to pivot -->
+  <g stroke="#c2255c" fill="#c2255c" stroke-width="2">
+    <line x1="120" y1="230" x2="120" y2="338"/>
+    <path d="M120 230 l-5 10 h10 z M120 338 l-5 -10 h10 z" stroke="none"/>
+    <line x1="112" y1="338" x2="177" y2="338" stroke-dasharray="3 3"/>
+  </g>
+  <text x="20" y="290" fill="#c2255c" font-weight="bold">⑤ 배기면</text>
+  <text x="20" y="308" fill="#c2255c" font-weight="bold">→ 피벗</text>
+  <text x="20" y="326" fill="#c2255c" font-weight="bold">(스파 중심)</text>
+  <!-- footer -->
+  <text x="20" y="480" font-size="13">CAD 설계값(참고만, 댓글에 쓰지 않는다): ③ 37 × 25 mm, ④ 22.5 mm, ⑤ 36 mm.</text>
+  <text x="20" y="500" font-size="13">①·② 는 CAD 파일에 값이 없다. 시뮬레이션은 ① 64 mm를 추정값으로 쓴다.</text>
+  <text x="20" y="530" font-size="13" fill="#c92a2a">EDF에 배터리를 연결하지 않은 상태에서만 잰다. 팬 날개 쪽에 캘리퍼스를 넣지 않는다.</text>
+</svg>

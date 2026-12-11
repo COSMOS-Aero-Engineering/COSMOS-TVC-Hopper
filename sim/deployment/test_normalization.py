@@ -4,6 +4,7 @@ ActionLayoutTest checks that the exporter reads the policy_io .json beside the z
 refuses layouts the C++ actor does not reproduce.
 """
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -54,7 +55,7 @@ class NormalizedActorTest(unittest.TestCase):
             np.testing.assert_equal(expected[:, :2], [[-1, 1], [-1, 1]])
             header = render_header(model, digest, norm, norm_id, kind)
             (directory / "actor_data.h").write_text(header, encoding="ascii")
-            exe = compile_host(directory, None)
+            exe = compile_host(directory, os.environ.get("COSMOS_PARITY_CXX") or None)
             compare(directory, exe, raw, expected, [len(raw)], [0])
             # Omitting normalization on the reference side must fail the parity gate.
             with self.assertRaisesRegex(ValueError, "absolute tolerance"):

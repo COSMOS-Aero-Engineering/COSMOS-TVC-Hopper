@@ -7,7 +7,7 @@ import unittest
 
 import tasks
 
-TOOLS = Path(__file__).parent / "cad/tools"
+TOOLS = Path(__file__).resolve().parent.parent / "cad/tools"
 sys.path.insert(0, str(TOOLS))
 from check_interference import PARTS, classify_render, off_contact, overlap, planar_components, planned_pairs
 
