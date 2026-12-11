@@ -38,6 +38,10 @@ constexpr uint16_t DSHOT_FULL         = 2047;
 constexpr uint16_t DSHOT_CAP          = 600;    // 기본 상한. limit 명령 없이는 이 값이다.
 constexpr float    LIMIT_STEP_PCT     = 10.0f;  // limit으로 한 번에 올릴 수 있는 폭(%p). 부장 승인 값(#237)
 constexpr float    HARD_LIMIT_PCT     = 100.0f; // limit으로 올릴 수 있는 최대 %. 부장 승인 값(#237)
+// 상한은 정수 DShot 값(capDshot)으로 둔다. 그래서 capPct()는 요청한 %보다 최대 반 단계 작을 수 있다
+// (예: limit 60 -> DShot 1247 -> 59.98 %). 범위 검사에 이 반 단계를 허용하지 않으면 limit 60 뒤의 "60"과
+// "limit 70"이 거부된다. 출력은 pctToDshot()이 capDshot으로 자르므로 상한을 넘지 않는다.
+constexpr float    CAP_TOL_PCT        = 50.0f / (DSHOT_FULL - DSHOT_MIN_THROTTLE);  // DShot 0.5 단계(%)
 constexpr uint32_t OUTPUT_PERIOD_US   = 1000;
 constexpr uint32_t WATCHDOG_MS        = 3000;
 constexpr float    RAMP_UP_PCT_PER_S  = 20.0f;
@@ -142,7 +146,7 @@ void handleLine(char* line) {
       Serial.println("% 이하만");
       return;
     }
-    if (want > now + LIMIT_STEP_PCT) {
+    if (want > now + LIMIT_STEP_PCT + CAP_TOL_PCT) {
       Serial.print("# REJECT: 한 번에 ");
       Serial.print(LIMIT_STEP_PCT, 1);
       Serial.print("%p까지만 올린다. 지금 상한 ");
@@ -182,7 +186,7 @@ void handleLine(char* line) {
     Serial.println("# REJECT: 먼저 arm");
     return;
   }
-  if (pct < 0.0f || pct > capPct()) {
+  if (pct < 0.0f || pct > capPct() + CAP_TOL_PCT) {
     Serial.print("# REJECT: 0~");
     Serial.print(capPct(), 1);
     Serial.println("% 범위만 허용");
