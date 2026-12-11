@@ -59,6 +59,11 @@ class ParseTest(unittest.TestCase):
         np.testing.assert_allclose(p, [0.0, np.degrees(0.2)])
         self.assertEqual(skipped, 1)
 
+    def test_csv_backward_time_fails(self):
+        # 보드가 다시 켜져 t_ms가 0으로 돌아가면 정렬해서 섞지 않고 멈춘다(교차 리뷰 3).
+        with self.assertRaises(ilm.LogError):
+            ilm.parse_csv(["t_ms,roll_deg,pitch_deg", "0,10,0", "10,8,0", "0,1,0", "10,0,0"])
+
     def test_csv_without_t_ms_fails(self):
         with self.assertRaises(ilm.LogError):
             ilm.parse_csv(["roll_deg,pitch_deg", "1,2"])
@@ -80,6 +85,11 @@ class StaticTest(unittest.TestCase):
         self.assertAlmostEqual(s["below_zero_deg"], 0.2)
         self.assertAlmostEqual(s["noise_overshoot"], 0.02)
         self.assertAlmostEqual(s["resolution_deg"], 0.4)
+
+    def test_bad_tilt0_fails(self):
+        for bad in (0.0, -10.0, float("nan")):
+            with self.assertRaises(ilm.LogError):
+                ilm.static_noise([0.0, 0.1], [0.0, 0.0], tilt0_deg=bad)
 
     def test_p2_fail(self):
         s = ilm.static_noise([0.0, 0.6, -0.6, 0.0], [0.0] * 4)
@@ -162,6 +172,41 @@ class Tc3Test(unittest.TestCase):
         r = ilm.tc3_response(t, x, np.zeros_like(x), release_s=0.0)
         self.assertFalse(r["tail_inside_settled"])
         self.assertIsNone(r["tail"])
+
+
+class Tc3ReviewTest(unittest.TestCase):
+    def test_zero_start_tilt_fails(self):
+        with self.assertRaises(ilm.LogError):
+            ilm.tc3_response([0.0, 1.0, 2.0], [0.0] * 3, [0.0] * 3)
+
+    def test_vibration_above_band_is_seen(self):
+        # 복원 뒤 0°-3°로 진동하면 "복원 뒤" 구간은 3° 봉우리를 담지 못한다.
+        # "처음 2° 진입 뒤"와 고정 창은 2°를 넘는 진동을 담아야 한다(교차 리뷰 1).
+        t = np.arange(600) * 0.01
+        x = np.where(t < 0.5, 10.0 * (1 - t / 0.5), 1.5 + 1.5 * np.sin(2 * np.pi * 5 * t))
+        x[-5:] = 0.5
+        r = ilm.tc3_response(t, x, np.zeros_like(x), release_s=0.0, noise_from_s=1.0)
+        self.assertLess(r["post"]["tilt_pp"], 2.0)
+        self.assertGreater(r["first_in"]["tilt_max"], 2.9)
+        self.assertFalse(r["first_in"]["pp_below_band"])
+        self.assertGreater(r["fixed"]["tilt_max"], 2.9)
+        self.assertAlmostEqual(r["fixed"]["len_s"], t[-1] - 1.0, places=6)
+
+    def test_time_based_tail_differs_on_irregular_samples(self):
+        # 표본 0, 1, ..., 8 s와 100 s: 표본 수 기준 20 %는 8 s부터, 시간 기준은 80 s 뒤(100 s)다(교차 리뷰 4).
+        t = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 100], float)
+        x = np.array([10, 9, 8, 7, 6, 5, 4, 3, 3, 0], float)
+        r = ilm.tc3_response(t, x, np.zeros_like(x), release_s=0.0)
+        self.assertAlmostEqual(r["tail_start_s"], 8.0)
+        self.assertAlmostEqual(r["tail_time_start_s"], 100.0)
+        self.assertFalse(r["tail_inside_settled"])
+        self.assertTrue(r["tail_time_inside_settled"])
+
+    def test_start_time_is_reported(self):
+        t = np.arange(300) * 0.01 + 5.0
+        x = np.concatenate([np.full(100, 10.0), 10.0 * np.exp(-np.arange(200) * 0.01 / 0.3)])
+        r = ilm.tc3_response(t, x, np.zeros_like(x), release_s=5.995)
+        self.assertAlmostEqual(r["start_at_s"], 6.0)
 
 
 class MainTest(unittest.TestCase):

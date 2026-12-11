@@ -22,6 +22,9 @@
           - 복원 뒤 구간의 오버슈트. 초기 기울기 방향으로 투영한 값과, 평균을 뺀 12방향 투영 값(#317).
           복원 뒤 구간은 2° 아래로 처음 내려온 때부터라서 2°에서 0°로 내려오는 과도 응답도 담는다.
           그래서 같은 값을 정상오차 구간에서도 따로 낸다. 정상오차 구간이 복원 뒤 구간 안에 있을 때만 낸다.
+          복원 뒤 구간은 2°를 넘는 진동을 담지 못한다(넘을 때마다 구간 시작이 뒤로 밀린다). 그래서
+          처음 2° 아래로 내려온 뒤 구간과, --noise-from-s로 정한 고정 창의 값도 낸다.
+          CSV의 t_ms가 뒤로 가면(보드 재시작) 시도가 섞이지 않게 멈춘다. 그 줄에서 파일을 나눈다.
 
 읽는 로그 형식은 둘이다. 파일 내용을 보고 고른다.
   1. 시리얼 문자열 로그. firmware/cosmos/imu_test, imu_test_i2c가 출력하는 줄
@@ -135,9 +138,14 @@ def parse_csv(lines):
         p.append(pv * scale)
     if not t:
         raise LogError("CSV에서 숫자로 읽은 줄이 없다.")
-    order = np.argsort(t, kind="stable")
-    t = np.array(t)[order]
-    return t - t[0], np.array(r)[order], np.array(p)[order], skipped
+    t = np.array(t)
+    back = np.flatnonzero(np.diff(t) < 0)
+    if back.size:
+        # 보드가 다시 켜지면 t_ms가 0부터 다시 시작한다. 정렬하면 두 시도가 섞이므로 멈춘다.
+        k = int(back[0]) + 1
+        raise LogError(f"t_ms가 {k + 1}번째 데이터 줄에서 뒤로 간다({t[k - 1] * 1000:.0f} -> {t[k] * 1000:.0f})."
+                       " 보드가 다시 켜졌을 수 있다. 그 줄에서 파일을 나눠 시도마다 따로 돌릴 것.")
+    return t - t[0], np.array(r), np.array(p), skipped
 
 
 def load_log(path):
@@ -213,6 +221,8 @@ def static_noise(roll_deg, pitch_deg, tilt0_deg=10.0):
     roll_deg, pitch_deg = np.asarray(roll_deg, float), np.asarray(pitch_deg, float)
     if len(roll_deg) < 2:
         raise LogError("표본이 2개보다 적다.")
+    if not (np.isfinite(tilt0_deg) and tilt0_deg > 0):
+        raise LogError("--tilt0-deg는 0보다 큰 수여야 한다.")
     dr, roll_mean = deviation(roll_deg)
     dp, pitch_mean = deviation(pitch_deg)
     tilt = np.hypot(dr, dp)
@@ -254,8 +264,12 @@ def segment_noise(t, trace, xy, roll, pitch, u0, i0):
     }
 
 
-def tc3_response(t, roll_deg, pitch_deg, release_s=None):
-    """TC-3 시도 한 번의 지표(#308, #317). t는 초, 롤·피치는 °다."""
+def tc3_response(t, roll_deg, pitch_deg, release_s=None, noise_from_s=None):
+    """TC-3 시도 한 번의 지표(#308, #317). t는 초, 롤·피치는 °다.
+
+    noise_from_s를 주면 시작점에서 그 초 뒤부터 끝까지를 고정 창으로 잡고 같은 잡음 지표를 낸다.
+    이 창은 2° 판정과 상관없이 정하므로 2°를 넘는 진동도 담는다.
+    """
     if t is None:
         raise LogError("TC-3 계산에는 시각이 필요하다. CSV의 t_ms나 pio --filter time 시각이 있어야 한다.")
     t, roll_deg, pitch_deg = (np.asarray(a, float) for a in (t, roll_deg, pitch_deg))
@@ -269,12 +283,15 @@ def tc3_response(t, roll_deg, pitch_deg, release_s=None):
             raise LogError("--release-s 뒤에 표본이 없다.")
         start = int(after[0])
         start_rule = "--release-s 뒤 첫 표본"
+    start_at_s = float(t[start])
     t = t[start:] - t[start]
     roll, pitch = roll_deg[start:], pitch_deg[start:]
     if len(t) < 3:
         raise LogError("시작점 뒤 표본이 3개보다 적다.")
     xy = np.deg2rad(np.column_stack([roll, pitch]))
     trace = np.rad2deg(np.hypot(xy[:, 0], xy[:, 1]))
+    if trace[0] < 1e-6:
+        raise LogError("시작점의 기울기가 0°라서 초기 방향과 오버슈트를 정할 수 없다. --release-s를 확인할 것.")
     dt = np.diff(t)
     # episode_metrics()는 간격이 일정하다고 본다. 복원시간은 아래에서 실제 시각으로 다시 잰다.
     m = episode_metrics(xy, float(np.median(dt)))
@@ -286,20 +303,31 @@ def tc3_response(t, roll_deg, pitch_deg, release_s=None):
     else:
         settle_idx = 0 if above.size == 0 else int(above[-1] + 1)
     tail_start = max(1, int(len(trace) * (1.0 - TAIL_FRACTION)))
+    # 표본 간격이 고르지 않으면 표본 수 기준 20 %와 시간 기준 20 %가 다르다. 둘 다 낸다.
+    tail_time_start = int(np.searchsorted(t, t[-1] * (1.0 - TAIL_FRACTION)))
+    below = np.flatnonzero(trace <= SETTLE_DEG)
+    first_in = int(below[0]) if below.size else None
 
     out = {
-        "start_rule": start_rule, "start_tilt_deg": float(trace[0]), "n": len(trace),
+        "start_rule": start_rule, "start_at_s": start_at_s, "start_tilt_deg": float(trace[0]), "n": len(trace),
         "duration_s": float(t[-1]), "dt_median_s": float(np.median(dt)), "dt_max_s": float(dt.max()),
         "overshoot_cross": m["overshoot_cross"], "steady_err_deg": m["steady_err_deg"],
         "censored": m["censored"],
         "settle_s": None if settle_idx is None else float(t[settle_idx]),
         "tail_start_s": float(t[tail_start]), "tail_len_s": float(t[-1] - t[tail_start]),
         "tail_inside_settled": (settle_idx is not None and tail_start >= settle_idx),
-        "post": None, "tail": None,
+        "tail_time_start_s": float(t[min(tail_time_start, len(t) - 1)]),
+        "tail_time_inside_settled": (settle_idx is not None and tail_time_start >= settle_idx),
+        "first_in_s": None if first_in is None else float(t[first_in]),
+        "post": None, "tail": None, "first_in": None, "fixed": None, "noise_from_s": noise_from_s,
     }
+    u0 = xy[0] / np.hypot(*xy[0])
+    if first_in is not None:
+        out["first_in"] = segment_noise(t, trace, xy, roll, pitch, u0, first_in)
+    if noise_from_s is not None:
+        out["fixed"] = segment_noise(t, trace, xy, roll, pitch, u0, int(np.searchsorted(t, noise_from_s)))
     if settle_idx is None:
         return out
-    u0 = xy[0] / np.hypot(*xy[0])
     out["post"] = segment_noise(t, trace, xy, roll, pitch, u0, settle_idx)
     if out["tail_inside_settled"]:
         out["tail"] = segment_noise(t, trace, xy, roll, pitch, u0, tail_start)
@@ -340,7 +368,7 @@ def report_static(path, t, s, label, skipped):
 
 def report_tc3(path, r, skipped):
     print(f"# TC-3 시도: {path}")
-    print(f"시작점: {r['start_rule']}   시작 기울기 {r['start_tilt_deg']:.2f}°   표본 {r['n']}개"
+    print(f"시작점: {r['start_rule']}, 로그 시작에서 {r['start_at_s']:.3f} s   시작 기울기 {r['start_tilt_deg']:.2f}°   표본 {r['n']}개"
           f"   읽지 않은 줄 {skipped}개")
     print(f"길이 {r['duration_s']:.2f} s   표본 간격 중앙값 {r['dt_median_s']:.4f} s"
           f"   가장 긴 간격 {r['dt_max_s']:.3f} s")
@@ -350,22 +378,30 @@ def report_tc3(path, r, skipped):
     print(f"| {_f(r['settle_s'], 2)} | {_yes(r['censored'])} | {100 * r['overshoot_cross']:.2f} % |"
           f" {r['steady_err_deg']:.3f} |")
     print()
-    print(f"정상오차 구간(마지막 20 %): {r['tail_start_s']:.2f} s부터 끝까지 {r['tail_len_s']:.2f} s")
-    print(f"#308: 정상오차 구간이 복원 뒤 구간 안에만 있는가: {_yes(r['tail_inside_settled'])}")
-    if r["post"] is None:
-        print("#308, #317: 복원하지 않았거나 복원 뒤 표본이 2개보다 적다. 진동 잡음을 계산하지 않았다.")
-        return
+    print(f"정상오차 구간(마지막 20 %, 표본 수 기준. 시뮬레이션과 같다): {r['tail_start_s']:.2f} s부터 끝까지"
+          f" {r['tail_len_s']:.2f} s")
+    print(f"같은 구간을 시간 기준으로 잡으면 {r['tail_time_start_s']:.2f} s부터다."
+          " 표본 간격이 고르면 두 값이 거의 같다.")
+    print(f"#308: 정상오차 구간이 복원 뒤 구간 안에만 있는가: 표본 수 기준 {_yes(r['tail_inside_settled'])},"
+          f" 시간 기준 {_yes(r['tail_time_inside_settled'])}")
     print()
     print("#308(기울기 최대 - 최소), #317(투영 오버슈트): 구간별 값")
-    print("복원 뒤 구간은 기울기가 2° 아래로 처음 내려온 때부터다. 그래서 남은 과도 응답(2°에서 0°로")
-    print("내려오는 부분)도 담는다. 정상오차 구간은 그보다 뒤라서 잡음에 더 가깝다.")
+    print("- 복원 뒤: 2° 위에 있던 마지막 표본 다음부터. 2°를 넘는 진동은 이 구간을 뒤로 밀어서 담기지 않는다.")
+    print("- 처음 2° 진입 뒤: 기울기가 처음 2° 이하가 된 표본부터. 그 뒤에 2°를 넘는 진동도 담는다.")
+    print("- 고정 창: --noise-from-s로 준 시각부터. 2° 판정과 상관없이 정한다.")
+    print("- 정상오차: 표본 수 기준 마지막 20 %. 복원 뒤 구간 안에 있을 때만 낸다.")
+    print("복원 뒤 구간과 처음 2° 진입 뒤 구간은 2°에서 0°로 내려오는 과도 응답도 담는다.")
     print("| 구간 | 길이(s) | 표본 | 기울기 최소(°) | 기울기 최대(°) | 최대 - 최소(°) | 2° 띠보다 작음 |"
           " 초기 방향 투영 오버슈트 | 12방향 0 아래 최대(°) | 12방향 / 시작 기울기 |")
     print("|---|---|---|---|---|---|---|---|---|---|")
-    for name, key in (("복원 뒤", "post"), ("정상오차(마지막 20 %)", "tail")):
+    rows = [("복원 뒤", "post"), ("처음 2° 진입 뒤", "first_in")]
+    if r["noise_from_s"] is not None:
+        rows.append((f"고정 창({r['noise_from_s']:.2f} s부터)", "fixed"))
+    rows.append(("정상오차(마지막 20 %)", "tail"))
+    for name, key in rows:
         p = r[key]
         if p is None:
-            print(f"| {name} | 계산 안 함(복원 뒤 구간 밖이거나 표본 부족) | | | | | | | | |")
+            print(f"| {name} | 계산 안 함(복원하지 않았거나, 복원 뒤 구간 밖이거나, 표본 부족) | | | | | | | | |")
             continue
         print(f"| {name} | {p['len_s']:.2f} | {p['n']} | {p['tilt_min']:.3f} | {p['tilt_max']:.3f} |"
               f" {p['tilt_pp']:.3f} | {_yes(p['pp_below_band'])} | {100 * p['overshoot_u0']:.2f} % |"
@@ -382,6 +418,8 @@ def main(argv=None):
     tc = sub.add_parser("tc3", help="TC-3 시도 한 번(#308, #317)")
     tc.add_argument("log")
     tc.add_argument("--release-s", type=float, help="손을 놓은 시각(로그 첫 줄에서 잰 초)")
+    tc.add_argument("--noise-from-s", type=float,
+                    help="잡음 고정 창의 시작(시작점에서 잰 초). 2° 판정과 상관없이 정한다")
     for p in (st, tc):
         p.add_argument("--start-s", type=float, help="창 시작(로그 첫 줄에서 잰 초)")
         p.add_argument("--end-s", type=float, help="창 끝(로그 첫 줄에서 잰 초)")
@@ -393,7 +431,7 @@ def main(argv=None):
             label = args.label or Path(args.log).stem
             report_static(args.log, t, static_noise(roll, pitch, args.tilt0_deg), label, skipped)
         else:
-            report_tc3(args.log, tc3_response(t, roll, pitch, args.release_s), skipped)
+            report_tc3(args.log, tc3_response(t, roll, pitch, args.release_s, args.noise_from_s), skipped)
     except (LogError, OSError) as e:
         print(f"오류: {e}", file=sys.stderr)
         return 2
