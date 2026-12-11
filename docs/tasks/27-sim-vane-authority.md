@@ -19,10 +19,10 @@
 
 ```bash
 python tasks.py check
-cd sim/sim_stage1; python pd_gate.py --model hopper_attitude_ppo.zip
+cd sim/sim_stage1; python pd_gate.py --model hopper_attitude_ppo_230.zip
 ```
 
-정상 결과: `check`가 `전부 통과`로 끝나고, `pd_gate.py`가 PD 2.5°(평균 리턴 -4.82), PPO 13.8°(-33.14, 넘어짐 0.5 %) 표를 낸다. #201 전 6차원 모델은 13.9°(-32.25)였다. #98이 seed→표본 대응을 바꿨기 때문에 #98 전 main(04867cb, be2e1ac에서 확인)에서는 PD 2.8°(-5.14), PPO 14.0°(-33.13)였다.
+정상 결과: `check`가 `전부 통과`로 끝나고, `pd_gate.py`가 PD 2.5°(평균 리턴 -4.82), PPO 0.7°(-1.91, 넘어짐 0.0 %) 표를 낸다(#347 뒤 8차원 관측 모델, 2026-12-11 확인). `hopper_attitude_ppo.zip`은 7차원 관측 모델이라 #347 뒤에는 `pd_gate.py --model`이 차원 오류로 멈춘다. #347 전에 이 모델은 13.8°(-33.14, 넘어짐 0.5 %)였다. #201 전 6차원 모델은 13.9°(-32.25)였다. #98이 seed→표본 대응을 바꿨기 때문에 #98 전 main(04867cb, be2e1ac에서 확인)에서는 PD 2.8°(-5.14), PPO 14.0°(-33.13)였다.
 
 ## 이어서 할 일
 

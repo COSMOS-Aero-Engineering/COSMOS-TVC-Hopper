@@ -22,7 +22,7 @@ train --dry-run은 인자만 읽고 학습하지 않는다. python tasks.py chec
 하이퍼파라미터 변형(#367). 두 옵션은 기본값이면 PPO에 아무것도 넘기지 않는다. 그래서 조건의 학습은 그대로다.
   --lr-schedule linear  학습률을 3e-4(SB3 기본값)에서 0까지 선형으로 줄인다(SB3 LinearSchedule)
   --target-kl X         한 갱신에서 approx_kl이 1.5·X를 넘으면 남은 epoch를 건너뛴다(SB3 PPO target_kl)
-  변형 결과의 기본 폴더는 runs/367/<조건>_<변형>_<스텝>k/seed<k>이고, json에 "variant"가 들어간다.
+  변형 결과의 기본 폴더는 runs/347/<조건>_<변형>_<스텝>k/seed<k>이고, json에 "variant"가 들어간다.
 
 종료 비용(CrashCost). 보상은 매 스텝 음수다. 그래서 일찍 넘어지면 남은 스텝의 음수 보상을 받지 않아 리턴이 커진다.
 #90의 고정 스로틀 20k 학습이 모든 평가 seed에서 넘어진 것과 맞는 설명이다(ppo-diagnosis.md). 넘어진 스텝의 보상 r에
@@ -31,8 +31,9 @@ train --dry-run은 인자만 읽고 학습하지 않는다. python tasks.py chec
 
 평가: pd_gate.py와 같은 평가 seed 0-199, 도메인 랜덤화 켬, 결정적 행동. 학습 seed는 TRAIN_SEED + seed(10000-)다.
 학습 곡선: CURVE_EVERY 스텝마다 곡선용 seed(CURVE_SEEDS, 평가 seed와 학습 seed 둘 다와 겹치지 않음)로 평가한다.
-결과 폴더(--out, 기본 runs/230/<조건>_<스텝>/seed<k>): model.zip, model.json, (vecnorm이면) model.vecnormalize.pkl,
+결과 폴더(--out, 기본 runs/347/<조건>_<스텝>k/seed<k>): model.zip, model.json, (vecnorm이면) model.vecnormalize.pkl,
 monitor.csv(학습 에피소드), curve.csv(학습 곡선), result.json(평가 seed 0-199 결과).
+커밋한 runs/230/, runs/367/은 #347 전 7차원 관측·감지 않은 psi 보상의 결과다. #347 뒤 학습은 기본으로 runs/347/에 쓴다.
 """
 import argparse
 import csv
@@ -44,7 +45,7 @@ from pathlib import Path
 import gymnasium as gym
 import numpy as np
 
-from hopper_aviary import HopperAttitudeEnv, state_from_obs, wrap_angle
+from hopper_aviary import OBS_NAMES, HopperAttitudeEnv, state_from_obs, wrap_angle
 from pd_gate import EVAL_SEEDS, pd
 from policy_io import MIXER, ActionAdapter, load_policy, read_meta, to_env_action
 
@@ -155,9 +156,9 @@ def train(args):
     if args.out:
         out = Path(args.out)
     elif variant:
-        out = HERE / "runs" / "367" / f"{args.condition}_{variant}_{args.steps // 1000}k" / f"seed{args.seed}"
+        out = HERE / "runs" / "347" / f"{args.condition}_{variant}_{args.steps // 1000}k" / f"seed{args.seed}"
     else:
-        out = HERE / "runs" / "230" / f"{args.condition}_{args.steps // 1000}k" / f"seed{args.seed}"
+        out = HERE / "runs" / "347" / f"{args.condition}_{args.steps // 1000}k" / f"seed{args.seed}"
     out.mkdir(parents=True, exist_ok=True)
     seed = TRAIN_SEED + args.seed
 
@@ -219,7 +220,7 @@ def train(args):
     # 저장한 파일을 다시 읽어 평가한다. compare_metrics.py가 읽는 경로와 같다
     result = rollout_stats(load_policy(out / "model.zip"))
     result.update({"condition": args.condition, "seed": args.seed, "train_seed": seed,
-                   "timesteps": args.steps, "train_seconds": round(train_s, 1)})
+                   "timesteps": args.steps, "train_seconds": round(train_s, 1), "obs_dim": len(OBS_NAMES)})
     if variant:
         result["variant"] = variant
     with open(out / "result.json", "w", encoding="utf-8") as f:
@@ -240,7 +241,8 @@ def table(args):
     rows = load_results(args.root)
     groups = {}
     for r in rows:
-        groups.setdefault((r["condition"], r.get("variant", ""), r["timesteps"]), []).append(r)
+        # obs_dim이 없는 result.json은 #347 전 7차원 관측·감지 않은 psi 보상이다. 다른 환경의 실행을 한 행에 섞지 않는다
+        groups.setdefault((r["condition"], r.get("variant", ""), r["timesteps"], r.get("obs_dim", 7)), []).append(r)
     pd_m = rollout_stats(pd)
     print(f"평가 seed {EVAL_SEEDS.start}-{EVAL_SEEDS.stop - 1}, 도메인 랜덤화 켬, 결정적 행동. 조건마다 학습 seed 평균 ± 표준편차\n")
     print("| 조건 | 기준 | 바꾼 것 | 학습 스텝 | 학습 seed 수 | 평균 리턴 | 넘어짐 | 최종 기울기 중앙값 | 평균 스로틀 | 스로틀 0 비율 |")
@@ -254,11 +256,15 @@ def table(args):
 
     order = list(CONDITIONS)
     def key(kv):
-        return order.index(kv[0][0]), kv[0][1], kv[0][2]
+        return order.index(kv[0][0]), kv[0][1], kv[0][2], kv[0][3]
 
-    for (cond, variant, steps), rs in sorted(groups.items(), key=key):
-        base, changed, _ = CONDITIONS[cond]
+    def label(cond, variant, obs_dim):
         name = f"{cond} {variant}" if variant else cond
+        return name if obs_dim == 7 else f"{name} (관측 {obs_dim}차원)"
+
+    for (cond, variant, steps, obs_dim), rs in sorted(groups.items(), key=key):
+        base, changed, _ = CONDITIONS[cond]
+        name = label(cond, variant, obs_dim)
         print(f"| {name} | {base or '-'} | {changed} | {steps // 1000}k | {len(rs)} | "
               f"{ms([r['return'] for r in rs], '.2f')} | {ms([r['crash'] for r in rs], '.1f', 100)} % | "
               f"{ms([r['median_tilt_deg'] for r in rs], '.1f')}° | {ms([r['throttle_mean'] for r in rs], '.3f')} | "
@@ -267,8 +273,8 @@ def table(args):
     print("\n실행별 값(학습 seed 0, 1, 2 순서):\n")
     print("| 조건 | 학습 스텝 | 평균 리턴 | 넘어짐 | 최종 기울기 중앙값 |")
     print("|---|---:|---|---|---|")
-    for (cond, variant, steps), rs in sorted(groups.items(), key=key):
-        name = f"{cond} {variant}" if variant else cond
+    for (cond, variant, steps, obs_dim), rs in sorted(groups.items(), key=key):
+        name = label(cond, variant, obs_dim)
         rs = sorted(rs, key=lambda r: r["seed"])
         rets = ", ".join(f"{r['return']:.2f}" for r in rs)
         crashes = ", ".join(f"{r['crash'] * 100:.1f} %" for r in rs)
@@ -375,7 +381,7 @@ def main():
     t.add_argument("--condition", choices=list(CONDITIONS), required=True)
     t.add_argument("--seed", type=int, default=0, help="학습 seed 번호 k. 실제 seed는 TRAIN_SEED + k")
     t.add_argument("--steps", type=int, default=200_000)
-    t.add_argument("--out", help="결과 폴더. 기본 runs/230/<조건>_<스텝>k/seed<k>")
+    t.add_argument("--out", help="결과 폴더. 기본 runs/347/<조건>_<스텝>k/seed<k>")
     t.add_argument("--sb3-log", action="store_true",
                    help="SB3 학습 지표(sb3/progress.csv)와 50k마다 정책(checkpoints/)을 남긴다(#359)")
     t.add_argument("--lr-schedule", choices=["constant", "linear"], default="constant",
