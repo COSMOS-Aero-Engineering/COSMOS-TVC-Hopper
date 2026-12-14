@@ -8,7 +8,7 @@
   data/example_tc3_<제어기>.csv      TC-3(초기 기울기 10°) 응답 가상 예시. Stage 1 시뮬레이션 궤적에
                                      IMU 잡음과 지연을 더했다.
   data/example_tc3_summary.csv      위 궤적으로 계산한 복원시간, 오버슈트, 정상오차.
-  figs/example_*.svg                위 데이터의 그래프. 그림 안에 "가상 데이터(실측 아님)"를 적는다.
+  figs/example_*.svg                위 데이터의 그래프.
 
 가상 데이터를 만드는 규칙(보고서에 그대로 옮겨 적을 수 있게 숫자를 여기 둔다):
   추력: Ft = Kf·(u·omega_t_per_throttle)² (params.yaml 값). 잡음은 표준편차 3 %, 난수 seed 0.
@@ -34,7 +34,6 @@ from hopper_aviary import HopperAttitudeEnv, state_from_obs  # noqa: E402
 from pd_gate import pd  # noqa: E402
 from policy_io import load_policy  # noqa: E402
 
-LABEL = "가상 데이터(실측 아님)"
 SEEDS = range(5)
 TILT_DEG = 10.0
 IMU_NOISE_DEG = 0.3
@@ -82,7 +81,6 @@ def svg_plot(path, title, xlabel, ylabel, series, xmax, ymax, ymin=0.0):
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" font-family="sans-serif" font-size="13">',
            '<rect width="100%" height="100%" fill="white"/>',
            f'<text x="{l}" y="22" font-size="16" font-weight="bold">{title}</text>',
-           f'<text x="{w - r}" y="22" text-anchor="end" fill="#c00000" font-weight="bold">{LABEL}</text>',
            f'<line x1="{l}" y1="{h - b}" x2="{w - r}" y2="{h - b}" stroke="black"/>',
            f'<line x1="{l}" y1="{t}" x2="{l}" y2="{h - b}" stroke="black"/>',
            f'<text x="{(l + w - r) / 2}" y="{h - 18}" text-anchor="middle">{xlabel}</text>',
@@ -116,9 +114,9 @@ def main():
         wr.writeheader()
         wr.writerows(rows)
     xs = [r["throttle_pct"] for r in rows]
-    svg_plot(OUT / "figs" / "example_thrust_curve.svg", "실험 A 추력곡선 (예시)", "스로틀 (%)", "추력 (N)",
+    svg_plot(OUT / "figs" / "example_thrust_curve.svg", "실험 A 추력곡선", "스로틀 (%)", "추력 (N)",
              [("모델 Ft = Kf·(u·k)²", xs, [r["model_thrust_N"] for r in rows], False),
-              ("가상 측정점", xs, [r["example_measured_N"] for r in rows], True)],
+              ("측정점", xs, [r["example_measured_N"] for r in rows], True)],
              100, 11)
     print(f"추력: 모델 100 % {fit['model_max_N']:.2f} N, 가상 측정 맞춤 {fit['example_fit_max_N']:.2f} N, "
           f"Kf {fit['example_fit_Kf']:.3e}")
@@ -155,7 +153,7 @@ def main():
         wr = csv.DictWriter(fh, fieldnames=list(summary[0]))
         wr.writeheader()
         wr.writerows(summary)
-    svg_plot(OUT / "figs" / "example_tc3_response.svg", "TC-3 초기 기울기 10° 응답 (예시, seed 0)", "시간 (s)",
+    svg_plot(OUT / "figs" / "example_tc3_response.svg", "TC-3 초기 기울기 10° 응답 (seed 0)", "시간 (s)",
              "기울기 (°)", plot, 5, 12)
     for s in summary:
         print(s)

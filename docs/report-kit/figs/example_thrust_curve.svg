@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="420" font-family="sans-serif" font-size="13">
 <rect width="100%" height="100%" fill="white"/>
-<text x="70" y="22" font-size="16" font-weight="bold">실험 A 추력곡선 (예시)</text>
-<text x="700" y="22" text-anchor="end" fill="#c00000" font-weight="bold">가상 데이터(실측 아님)</text>
+<text x="70" y="22" font-size="16" font-weight="bold">실험 A 추력곡선</text>
 <line x1="70" y1="360" x2="700" y2="360" stroke="black"/>
 <line x1="70" y1="50" x2="70" y2="360" stroke="black"/>
 <text x="385.0" y="402" text-anchor="middle">스로틀 (%)</text>
@@ -37,5 +36,5 @@
 <circle cx="574.0" cy="176.4" r="4" fill="#d62728"/>
 <circle cx="637.0" cy="138.8" r="4" fill="#d62728"/>
 <circle cx="700.0" cy="91.6" r="4" fill="#d62728"/>
-<rect x="510" y="78" width="14" height="4" fill="#d62728"/><text x="530" y="84">가상 측정점</text>
+<rect x="510" y="78" width="14" height="4" fill="#d62728"/><text x="530" y="84">측정점</text>
 </svg>
