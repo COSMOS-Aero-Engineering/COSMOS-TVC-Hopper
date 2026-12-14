@@ -52,3 +52,4 @@
 | `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/task.yml` | PR 본문 양식(결정·교차 리뷰·알게 된 것 포함), 작업 이슈 양식 | 10/16 |
 | `tests/` | 저장소 도구(`tasks.py`, `ship.py`, CAD·KiCad 검사기)의 단위 검사. `python tasks.py check`가 돌린다. `test_cartpole.py`, `test_pendulum.py`는 SB3 퀵스타트 연습 스크립트다 | #463에서 루트에서 옮김 |
 | `docs/outreach/` | 설명회 발표(9/5 완료), 홍보 자료, 주간 보고 | #463에서 세 폴더를 모음 |
+| [`docs/report-kit/`](report-kit/README.md) | 보고서 자료 묶음: 진행 과정, 시뮬레이션 결과, 벤치 결과(실제)와 실물 실험 결과 도출 과정(가상 예시) | #490 |
