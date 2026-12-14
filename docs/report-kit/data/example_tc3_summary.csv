@@ -1,0 +1,4 @@
+controller,example_settle_s,example_overshoot_pct,example_steady_err_deg
+PD,3.16,11.5,1.99
+PID,0.52,11.0,0.59
+PPO,1.2,8.8,0.8
